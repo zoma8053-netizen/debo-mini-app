@@ -26,11 +26,11 @@ def is_valid_ton_address(address: str) -> bool:
 def bind_user_wallet(db_session, user_model, telegram_id: int, ton_address: str):
   clean_addr = ton_address.strip()
   if not is_valid_ton_address(clean_addr):
-    return None, "صيغة عنوان محفظة TON غير صحيحة"
+    return None, "Invalid TON wallet address format"
 
   user = db_session.query(user_model).filter_by(telegram_id=telegram_id).first()
   if not user:
-    return None, "المستخدم غير موجود"
+    return None, "User not found"
 
   user.ton_address = clean_addr
   db_session.commit()
@@ -56,7 +56,7 @@ def connect_wallet():
   address = (data.get("ton_address") or "").strip()
   if not is_valid_ton_address(address):
     return (
-        jsonify({"ok": False, "error": "يرجى إدخال عنوان محفظة TON صالح."}),
+        jsonify({"ok": False, "error": "Please provide a valid TON address."}),
         400,
     )
 
@@ -64,5 +64,5 @@ def connect_wallet():
       "ok": True,
       "ton_address": address,
       "network": TON_NETWORK,
-      "message": "تم التحقق من عنوان المحفظة وجاهز للحفظ في حساب المستخدم.",
+      "message": "TON wallet address validated and ready to bind.",
   })
