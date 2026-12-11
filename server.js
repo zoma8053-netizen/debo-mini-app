@@ -1,4 +1,3 @@
-require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
@@ -6,101 +5,99 @@ const cors = require('cors');
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '512kb' }));
 
-const PORT = process.env.PORT || 3000;
-const BASE_URL = process.env.APP_URL || 'https://debo-mini-app-production.up.railway.app';
+const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = path.join(__dirname, 'members_data.json');
+const MAX_STOCK = 150.0;
 
-function loadMembers() {
+function readStore() {
   try {
-    if (fs.existsSync(DATA_FILE)) {
-      return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8') || '{}');
-    }
-  } catch (err) {
-    console.error('Error reading members_data.json:', err.message);
-  }
-  return {};
-}
-
-function saveMembers(data) {
-  try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Error writing members_data.json:', err.message);
+    if (!fs.existsSync(DATA_FILE)) return {};
+    const raw = fs.readFileSync(DATA_FILE, 'utf8').trim();
+    if (!raw) return {};
+    const data = JSON.parse(raw);
+    return data && typeof data === 'object' ? data : {};
+  } catch (_) {
+    return {};
   }
 }
 
-function ensureMember(members, memberId, name = 'عضو تيليجرام') {
-  const id = String(memberId);
-  if (!members[id]) {
-    members[id] = {
+function writeStore(data) {
+  try {
+    const tmp = `${DATA_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (err) {
+    console.error('Store write error:', err.message);
+  }
+}
+
+function normalizeMember(store, memberId, name) {
+  const id = String(memberId || '').trim();
+  const cleanName = typeof name === 'string' && name.trim() ? name.trim() : 'عضو تيليجرام';
+  const now = new Date().toISOString();
+
+  if (!store[id] || typeof store[id] !== 'object') {
+    store[id] = {
       memberId: id,
-      name,
+      name: cleanName,
       balance: 0,
       pendingStock: 0.0764,
       claimedTasks: [],
       walletLinked: true,
       walletRef: `TG-ID-${id}`,
-      linkedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      linkedAt: now,
+      updatedAt: now
     };
   } else {
-    members[id].walletLinked = true;
-    if (!members[id].walletRef) members[id].walletRef = `TG-ID-${id}`;
-    if (!members[id].linkedAt) members[id].linkedAt = new Date().toISOString();
+    store[id].memberId = id;
+    store[id].name = cleanName;
+    store[id].balance = Math.max(0, Number(store[id].balance) || 0);
+    store[id].pendingStock = Math.min(MAX_STOCK, Math.max(0, Number(store[id].pendingStock) || 0));
+    store[id].claimedTasks = Array.isArray(store[id].claimedTasks)
+      ? store[id].claimedTasks.filter((idx) => Number.isInteger(idx) && idx >= 0)
+      : [];
+    store[id].walletLinked = true;
+    store[id].walletRef = `TG-ID-${id}`;
+    if (!store[id].linkedAt) store[id].linkedAt = now;
+    store[id].updatedAt = now;
   }
-  return members[id];
+
+  return store[id];
 }
 
-app.get('/health', (req, res) => {
-  res.status(200).json({ ok: true, service: 'DEBO', mode: 'auto', url: BASE_URL });
-});
+// المسار الوحيد المعتمد لربط محفظة العضو ومزامنة بياناته
+app.post('/api/wallet/link', (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const memberId = String(body.memberId || '').trim();
+  if (!memberId) {
+    return res.status(400).json({ ok: false, error: 'missing_member_id' });
+  }
 
-app.get('/api/member/:memberId', (req, res) => {
-  const id = String(req.params.memberId || '').trim();
-  if (!id) return res.status(400).json({ ok: false, error: 'missing_member_id' });
-  const members = loadMembers();
-  const member = ensureMember(members, id);
-  saveMembers(members);
-  return res.json({ ok: true, member });
-});
+  const store = readStore();
+  const member = normalizeMember(store, memberId, body.name);
 
-app.post('/api/wallet/auto-link', (req, res) => {
-  const { memberId, name } = req.body || {};
-  if (!memberId) return res.status(400).json({ ok: false, error: 'missing_member_id' });
+  if (typeof body.balance === 'number' && Number.isFinite(body.balance) && body.balance >= 0) {
+    member.balance = body.balance;
+  }
+  if (typeof body.pendingStock === 'number' && Number.isFinite(body.pendingStock) && body.pendingStock >= 0) {
+    member.pendingStock = Math.min(MAX_STOCK, body.pendingStock);
+  }
+  if (Array.isArray(body.claimedTasks)) {
+    member.claimedTasks = body.claimedTasks.filter((idx) => Number.isInteger(idx) && idx >= 0);
+  }
 
-  const members = loadMembers();
-  const m = ensureMember(members, memberId, name);
-  if (typeof name === 'string' && name.trim()) m.name = name.trim();
-  m.walletLinked = true;
-  m.updatedAt = new Date().toISOString();
+  writeStore(store);
 
-  saveMembers(members);
-  return res.json({
+  return res.status(200).json({
     ok: true,
-    memberId: m.memberId,
+    memberId: member.memberId,
     walletLinked: true,
-    walletRef: m.walletRef,
-    linkedAt: m.linkedAt
+    walletRef: member.walletRef,
+    linkedAt: member.linkedAt,
+    member
   });
-});
-
-app.post('/api/member/sync', (req, res) => {
-  const { memberId, name, balance, pendingStock, claimedTasks } = req.body || {};
-  if (!memberId) return res.status(400).json({ ok: false, error: 'missing_member_id' });
-
-  const members = loadMembers();
-  const m = ensureMember(members, memberId, name);
-  if (typeof name === 'string' && name.trim()) m.name = name.trim();
-  if (typeof balance === 'number' && !Number.isNaN(balance)) m.balance = balance;
-  if (typeof pendingStock === 'number' && !Number.isNaN(pendingStock)) m.pendingStock = pendingStock;
-  if (Array.isArray(claimedTasks)) m.claimedTasks = claimedTasks;
-  m.walletLinked = true;
-  m.updatedAt = new Date().toISOString();
-
-  saveMembers(members);
-  return res.json({ ok: true, member: m });
 });
 
 const INDEX_HTML = `<!DOCTYPE html>
@@ -118,7 +115,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       --gold-bright: #fff3bd;
       --gold-main: #e6b646;
       --gold-grad: linear-gradient(135deg, #fff5c4 0%, #e8b94b 46%, #96640b 100%);
-      --gold-shine: linear-gradient(110deg, transparent 18%, rgba(255, 250, 224, 0.65) 50%, transparent 82%);
       --text-main: #fbf8f1;
       --text-muted: #a39c8c;
       --border-gold: rgba(230, 182, 70, 0.28);
@@ -131,9 +127,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       margin: 0;
       padding: 0 0 92px 0;
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      background:
-        radial-gradient(circle at 50% -8%, rgba(230, 182, 70, 0.2), transparent 52%),
-        var(--bg-black);
+      background: radial-gradient(circle at 50% -8%, rgba(230, 182, 70, 0.2), transparent 52%), var(--bg-black);
       color: var(--text-main);
       min-height: 100vh;
     }
@@ -149,7 +143,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       border: 1px solid var(--border-gold);
       border-radius: 20px;
       padding: 11px 14px;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
     }
 
     .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -212,7 +205,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       border: 1px solid var(--border-gold);
       border-radius: 24px;
       padding: 18px;
-      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.7);
     }
 
     .mining-center { text-align: center; }
@@ -257,11 +249,10 @@ const INDEX_HTML = `<!DOCTYPE html>
       height: 8px;
       border-radius: 50%;
       background: var(--success);
-      box-shadow: 0 0 10px var(--success);
     }
 
     .counter-panel {
-      background: linear-gradient(180deg, rgba(255, 243, 189, 0.06), rgba(9, 9, 13, 0.82));
+      background: rgba(9, 9, 13, 0.82);
       border: 1px solid rgba(230, 182, 70, 0.24);
       border-radius: 20px;
       padding: 14px 12px;
@@ -307,31 +298,20 @@ const INDEX_HTML = `<!DOCTYPE html>
 
     .core-wrap {
       position: relative;
-      width: 176px;
-      height: 176px;
+      width: 164px;
+      height: 164px;
       margin: 20px auto;
       display: grid;
       place-items: center;
       cursor: pointer;
     }
 
-    .core-glow {
-      position: absolute;
-      inset: 4px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(230, 182, 70, 0.38), rgba(150, 100, 11, 0.08) 68%, transparent 75%);
-      filter: blur(12px);
-      animation: pulseGold 2.5s ease-in-out infinite;
-    }
-
     .core-ring {
-      position: relative;
-      width: 152px;
-      height: 152px;
+      width: 148px;
+      height: 148px;
       border-radius: 50%;
       padding: 4px;
       background: var(--gold-grad);
-      box-shadow: 0 0 30px rgba(230, 182, 70, 0.38);
       transition: transform 0.14s ease;
     }
 
@@ -347,33 +327,9 @@ const INDEX_HTML = `<!DOCTYPE html>
       align-items: center;
       justify-content: center;
       gap: 4px;
-      border: 1px solid rgba(255, 243, 189, 0.28);
     }
 
     .core-tap-hint { font-size: 10px; font-weight: 800; color: var(--gold-bright); }
-
-    .float-gain {
-      position: absolute;
-      top: 10px;
-      font-size: 13px;
-      font-weight: 900;
-      color: var(--gold-bright);
-      background: rgba(16, 15, 22, 0.92);
-      border: 1px solid var(--border-gold);
-      padding: 3px 9px;
-      border-radius: 999px;
-      pointer-events: none;
-      opacity: 0;
-      transform: translateY(6px);
-      transition: all 0.55s ease;
-    }
-
-    .float-gain.show { opacity: 1; transform: translateY(-16px); }
-
-    @keyframes pulseGold {
-      0%, 100% { transform: scale(0.95); opacity: 0.72; }
-      50% { transform: scale(1.07); opacity: 1; }
-    }
 
     .stock-box {
       background: rgba(8, 8, 12, 0.72);
@@ -411,8 +367,6 @@ const INDEX_HTML = `<!DOCTYPE html>
     }
 
     .btn-gold {
-      position: relative;
-      overflow: hidden;
       width: 100%;
       border: none;
       border-radius: 16px;
@@ -421,26 +375,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       font-weight: 900;
       color: #161003;
       background: var(--gold-grad);
-      box-shadow: 0 10px 26px rgba(212, 162, 54, 0.36);
       cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-    }
-
-    .btn-gold::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: var(--gold-shine);
-      transform: translateX(-120%);
-      animation: shineSweep 3.2s infinite;
-    }
-
-    @keyframes shineSweep {
-      0%, 62% { transform: translateX(-120%); }
-      100% { transform: translateX(120%); }
     }
 
     .section-title {
@@ -448,9 +383,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       font-weight: 800;
       margin: 0 0 12px;
       color: var(--gold-bright);
-      display: flex;
-      align-items: center;
-      gap: 8px;
     }
 
     .task-item {
@@ -466,32 +398,18 @@ const INDEX_HTML = `<!DOCTYPE html>
     }
 
     .task-item:last-child { margin-bottom: 0; }
-    .task-left { display: flex; align-items: center; gap: 11px; }
-
-    .icon-box {
-      width: 44px;
-      height: 44px;
-      border-radius: 14px;
-      background: linear-gradient(145deg, rgba(230, 182, 70, 0.18), rgba(150, 100, 11, 0.08));
-      border: 1px solid var(--border-gold);
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-    }
-
     .task-name { font-size: 13px; font-weight: 800; }
     .task-reward { font-size: 12px; color: var(--gold-main); font-weight: 800; margin-top: 2px; direction: ltr; text-align: right; }
 
     .btn-claim {
       border: 1px solid var(--border-gold);
-      background: linear-gradient(135deg, rgba(255, 243, 189, 0.16), rgba(230, 182, 70, 0.1));
+      background: rgba(230, 182, 70, 0.12);
       color: var(--gold-bright);
       font-weight: 800;
       font-size: 12px;
       padding: 9px 13px;
       border-radius: 12px;
       cursor: pointer;
-      white-space: nowrap;
     }
 
     .btn-claim.done {
@@ -529,7 +447,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       border: 1px solid rgba(38, 208, 124, 0.28);
       border-radius: 18px;
       padding: 16px 14px;
-      margin-top: 8px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -539,7 +456,6 @@ const INDEX_HTML = `<!DOCTYPE html>
     .wallet-badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
       padding: 6px 14px;
       border-radius: 999px;
       font-size: 12px;
@@ -549,22 +465,9 @@ const INDEX_HTML = `<!DOCTYPE html>
       color: #92f5c3;
     }
 
-    .wallet-status {
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--gold-bright);
-      word-break: break-all;
-      line-height: 1.5;
-    }
+    .wallet-status { font-size: 12px; font-weight: 700; color: var(--gold-bright); word-break: break-all; }
 
-    .toast {
-      margin-top: 10px;
-      font-size: 12px;
-      font-weight: 700;
-      color: #92f5c3;
-      min-height: 18px;
-      text-align: center;
-    }
+    .toast { margin-top: 10px; font-size: 12px; font-weight: 700; color: #92f5c3; min-height: 18px; text-align: center; }
 
     .view { display: none; }
     .view.active { display: block; }
@@ -575,12 +478,10 @@ const INDEX_HTML = `<!DOCTYPE html>
       left: 0;
       right: 0;
       background: rgba(10, 10, 15, 0.96);
-      backdrop-filter: blur(14px);
       border-top: 1px solid var(--border-gold);
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       padding: 8px 8px 12px;
-      z-index: 20;
     }
 
     .nav-btn {
@@ -598,16 +499,6 @@ const INDEX_HTML = `<!DOCTYPE html>
     }
 
     .nav-btn.active { color: var(--gold-bright); }
-
-    svg.gold-svg {
-      width: 22px;
-      height: 22px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.9;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
   </style>
 </head>
 <body>
@@ -621,34 +512,20 @@ const INDEX_HTML = `<!DOCTYPE html>
           <div class="id-tag" id="headerMemberId">ID: --</div>
         </div>
       </div>
-      <div class="balance-pill">
-        <svg class="gold-svg" style="width:16px;height:16px;color:#e6b646" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v10M9.5 9.5h5a2 2 0 0 1 0 4h-5m0 0h5.5a2 2 0 0 1 0 4h-5.5" />
-        </svg>
-        <span id="totalBalance">0.00</span> DBO
-      </div>
+      <div class="balance-pill"><span id="totalBalance">0.00</span> DBO</div>
     </header>
 
     <section id="view-station" class="view active">
       <div class="card mining-center">
         <div class="status-row">
-          <div class="status-chip">
-            <span class="status-dot"></span>
-            <span>المحطة نشطة</span>
-          </div>
-          <div class="level-chip">
-            <svg class="gold-svg" style="width:14px;height:14px;color:#fff3bd" viewBox="0 0 24 24">
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-            </svg>
-            <span>المستوى 1</span>
-          </div>
+          <div class="status-chip"><span class="status-dot"></span><span>المحطة نشطة</span></div>
+          <div class="level-chip">المستوى 1</div>
         </div>
 
         <div class="counter-panel">
           <div class="counter-caption">عداد التعدين المباشر</div>
           <div class="dbo-amount" id="minedDisplay">0.000000</div>
-          <div class="dbo-ticker" id="ratePerSecLabel">+0.006944 DBO / sec</div>
+          <div class="dbo-ticker">+0.006944 DBO / sec</div>
         </div>
 
         <div class="stats-grid">
@@ -662,16 +539,9 @@ const INDEX_HTML = `<!DOCTYPE html>
           </div>
         </div>
 
-        <div class="core-wrap" id="mineCore" title="اضغط للتعزيز السريع">
-          <div class="float-gain" id="floatGain">+0.0500 DBO</div>
-          <div class="core-glow"></div>
+        <div class="core-wrap" id="mineCore">
           <div class="core-ring">
             <div class="core-inner">
-              <svg class="gold-svg" style="width:48px;height:48px;color:#fff3bd" viewBox="0 0 24 24">
-                <path d="M14.5 4.5a7 7 0 0 1 5 5l-2.5 2.5a7 7 0 0 0-5-5l2.5-2.5Z" />
-                <path d="M13 7 4 16l4 4 9-9" />
-                <path d="M12 19h8" />
-              </svg>
               <span class="core-tap-hint">تعزيز التعدين</span>
             </div>
           </div>
@@ -687,69 +557,31 @@ const INDEX_HTML = `<!DOCTYPE html>
           </div>
         </div>
 
-        <button class="btn-gold" id="claimBtn" type="button">
-          <svg class="gold-svg" style="width:19px;height:19px;color:#161003" viewBox="0 0 24 24">
-            <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" />
-          </svg>
-          <span>جمع DBO الآن</span>
-        </button>
+        <button class="btn-gold" id="claimBtn" type="button">جمع DBO الآن</button>
       </div>
     </section>
 
     <section id="view-tasks" class="view">
       <div class="card">
-        <h2 class="section-title">
-          <svg class="gold-svg" style="color:#e6b646" viewBox="0 0 24 24">
-            <path d="M9 11l3 3L22 4" />
-            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-          </svg>
-          <span>المهام والمكافآت الذهبية</span>
-        </h2>
-
+        <h2 class="section-title">المهام والمكافآت الذهبية</h2>
         <div class="task-item">
-          <div class="task-left">
-            <div class="icon-box">
-              <svg class="gold-svg" style="color:#fff3bd" viewBox="0 0 24 24">
-                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-            </div>
-            <div>
-              <div class="task-name">تشغيل دورة التعدين الذهبية</div>
-              <div class="task-reward">+50.00 DBO</div>
-            </div>
+          <div>
+            <div class="task-name">تشغيل دورة التعدين الذهبية</div>
+            <div class="task-reward">+50.00 DBO</div>
           </div>
           <button class="btn-claim" type="button" data-reward="50" onclick="completeTask(this)">استلام</button>
         </div>
-
         <div class="task-item">
-          <div class="task-left">
-            <div class="icon-box">
-              <svg class="gold-svg" style="color:#fff3bd" viewBox="0 0 24 24">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-            </div>
-            <div>
-              <div class="task-name">دعوة مستكشف إلى المحطة</div>
-              <div class="task-reward">+120.00 DBO</div>
-            </div>
+          <div>
+            <div class="task-name">دعوة مستكشف إلى المحطة</div>
+            <div class="task-reward">+120.00 DBO</div>
           </div>
           <button class="btn-claim" type="button" data-reward="120" onclick="completeTask(this)">استلام</button>
         </div>
-
         <div class="task-item">
-          <div class="task-left">
-            <div class="icon-box">
-              <svg class="gold-svg" style="color:#fff3bd" viewBox="0 0 24 24">
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-              </svg>
-            </div>
-            <div>
-              <div class="task-name">تفعيل المحفظة الذهبية</div>
-              <div class="task-reward">+75.00 DBO</div>
-            </div>
+          <div>
+            <div class="task-name">تفعيل المحفظة الذهبية</div>
+            <div class="task-reward">+75.00 DBO</div>
           </div>
           <button class="btn-claim" type="button" data-reward="75" onclick="completeTask(this)">استلام</button>
         </div>
@@ -758,234 +590,87 @@ const INDEX_HTML = `<!DOCTYPE html>
 
     <section id="view-wallet" class="view">
       <div class="card wallet-box">
-        <div class="icon-box" style="width:60px;height:60px;margin:0 auto 12px;border-radius:18px;">
-          <svg class="gold-svg" style="width:28px;height:28px;color:#fff3bd" viewBox="0 0 24 24">
-            <path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z" />
-            <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
-            <circle cx="16" cy="14" r="1.5" />
-          </svg>
-        </div>
-
-        <h2 class="section-title" style="justify-content:center;">ربط المحفظة التلقائي</h2>
-        <p class="wallet-desc">
-          يتم ربط حسابك تلقائياً بمجرد الدخول باستخدام <strong>ID</strong> تيليجرام ومزامنة بياناتك مع السيرفر.
-        </p>
-
+        <h2 class="section-title">ربط المحفظة التلقائي</h2>
+        <p class="wallet-desc">يتم ربط حسابك تلقائياً بـ <strong>ID</strong> تيليجرام عبر مسار ربط واحد موحّد.</p>
         <div class="member-card">
-          <div class="member-row">
-            <span>العضو</span>
-            <span id="memberNameVal">غير محدد</span>
-          </div>
-          <div class="member-row">
-            <span>معرف العضو (Telegram ID)</span>
-            <span id="memberIdVal">غير متوفر</span>
-          </div>
-          <div class="member-row">
-            <span>معرف الربط التلقائي</span>
-            <span id="walletRefVal">--</span>
-          </div>
+          <div class="member-row"><span>العضو</span><span id="memberNameVal">غير محدد</span></div>
+          <div class="member-row"><span>معرف العضو (Telegram ID)</span><span id="memberIdVal">غير متوفر</span></div>
+          <div class="member-row"><span>معرف الربط</span><span id="walletRefVal">--</span></div>
         </div>
-
         <div class="wallet-panel">
           <div class="wallet-badge" id="walletBadge">مرتبط تلقائياً</div>
-          <div class="wallet-status" id="walletStatusText">جاري الربط التلقائي بالـ ID...</div>
+          <div class="wallet-status" id="walletStatusText">جاري الربط...</div>
         </div>
-
         <div class="toast" id="toastMsg"></div>
       </div>
     </section>
   </div>
 
   <nav class="bottom-nav">
-    <button class="nav-btn active" type="button" data-target="view-station" onclick="switchTab(this)">
-      <svg class="gold-svg" viewBox="0 0 24 24">
-        <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" />
-      </svg>
-      <span>التعدين</span>
-    </button>
-
-    <button class="nav-btn" type="button" data-target="view-tasks" onclick="switchTab(this)">
-      <svg class="gold-svg" viewBox="0 0 24 24">
-        <path d="M9 11l3 3L22 4" />
-        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-      </svg>
-      <span>المهام</span>
-    </button>
-
-    <button class="nav-btn" type="button" data-target="view-wallet" onclick="switchTab(this)">
-      <svg class="gold-svg" viewBox="0 0 24 24">
-        <path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z" />
-        <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
-      </svg>
-      <span>المحفظة</span>
-    </button>
+    <button class="nav-btn active" type="button" data-target="view-station" onclick="switchTab(this)">التعدين</button>
+    <button class="nav-btn" type="button" data-target="view-tasks" onclick="switchTab(this)">المهام</button>
+    <button class="nav-btn" type="button" data-target="view-wallet" onclick="switchTab(this)">المحفظة</button>
   </nav>
 
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
-    let tgUser = null;
-    let memberId = "guest";
-    let displayName = "عضو تيليجرام";
+    const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
 
     if (tg) {
-      tg.ready();
-      tg.expand();
-      tg.setHeaderColor("#0a0a0f");
-      tg.setBackgroundColor("#060608");
-      tgUser = (tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
+      try { tg.ready(); tg.expand(); } catch (_) {}
     }
+
+    let memberId = "guest";
+    let displayName = "عضو تيليجرام";
 
     if (tgUser && tgUser.id) {
       memberId = String(tgUser.id);
       displayName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ") || "عضو تيليجرام";
-      document.getElementById("tgUserName").textContent = "مرحباً، " + displayName;
-      document.getElementById("headerMemberId").textContent = "ID: " + memberId;
-      document.getElementById("memberNameVal").textContent = displayName;
-      document.getElementById("memberIdVal").textContent = memberId;
     } else {
-      document.getElementById("headerMemberId").textContent = "ID: غير متصل";
+      try {
+        let savedGuest = sessionStorage.getItem("debo_guest_id");
+        if (!savedGuest) {
+          savedGuest = "guest_" + Math.floor(100000 + Math.random() * 900000);
+          sessionStorage.setItem("debo_guest_id", savedGuest);
+        }
+        memberId = savedGuest;
+      } catch (_) {}
     }
 
     const walletRef = "TG-ID-" + memberId;
+    document.getElementById("tgUserName").textContent = "مرحباً، " + displayName;
+    document.getElementById("headerMemberId").textContent = "ID: " + memberId;
+    document.getElementById("memberNameVal").textContent = displayName;
+    document.getElementById("memberIdVal").textContent = memberId;
     document.getElementById("walletRefVal").textContent = walletRef;
+
+    const STORAGE_KEY = "debo_clean_" + memberId;
+    const MAX_STOCK = 150.0;
+    const RATE_PER_TICK = 25.0 / 36000.0;
+
+    let state = { balance: 0, pendingStock: 0.0764, claimedTasks: [] };
+    try {
+      const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (cached) {
+        state.balance = Math.max(0, Number(cached.balance) || 0);
+        state.pendingStock = Math.min(MAX_STOCK, Math.max(0, Number(cached.pendingStock) || 0));
+        state.claimedTasks = Array.isArray(cached.claimedTasks) ? cached.claimedTasks : [];
+      }
+    } catch (_) {}
 
     function showToast(msg) {
       const el = document.getElementById("toastMsg");
       el.textContent = msg;
-      setTimeout(() => {
-        if (el.textContent === msg) el.textContent = "";
-      }, 2800);
+      setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 2600);
     }
-
-    const STORAGE_KEY = "debo_member_" + memberId + "_auto_v1";
-    const maxStock = 150.0;
-    const hourlyRate = 25.0;
-    const ratePerTick = hourlyRate / 36000.0;
-
-    let state = {
-      memberId: memberId,
-      balance: 0.0,
-      pendingStock: 0.0764,
-      claimedTasks: [],
-      walletLinked: true,
-      walletRef: walletRef
-    };
-
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (saved) {
-        state.balance = Number(saved.balance) || 0;
-        state.pendingStock = Math.min(maxStock, Number(saved.pendingStock) || 0);
-        state.claimedTasks = Array.isArray(saved.claimedTasks) ? saved.claimedTasks : [];
-      }
-    } catch (_) {}
-
-    const badgeEl = document.getElementById("walletBadge");
-    const statusEl = document.getElementById("walletStatusText");
-
-    function renderAutoLinkStatus(synced) {
-      badgeEl.textContent = synced ? "مرتبط تلقائياً على السيرفر" : "مرتبط تلقائياً محلياً";
-      statusEl.textContent = "تم الربط التلقائي بـ ID: " + memberId + " (" + walletRef + ")";
-    }
-
-    async function autoLinkAndSync() {
-      try {
-        await fetch("/api/wallet/auto-link", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            memberId: memberId,
-            name: displayName
-          })
-        });
-
-        const res = await fetch("/api/member/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            memberId: memberId,
-            name: displayName,
-            balance: state.balance,
-            pendingStock: state.pendingStock,
-            claimedTasks: state.claimedTasks
-          })
-        });
-
-        const data = await res.json();
-        if (data && data.ok && data.member) {
-          if (typeof data.member.balance === "number" && data.member.balance > state.balance) {
-            state.balance = data.member.balance;
-          }
-          if (Array.isArray(data.member.claimedTasks) && data.member.claimedTasks.length > state.claimedTasks.length) {
-            state.claimedTasks = data.member.claimedTasks;
-            restoreTasks();
-          }
-          renderStats();
-          renderAutoLinkStatus(true);
-          return;
-        }
-      } catch (_) {}
-      renderAutoLinkStatus(false);
-    }
-
-    function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (_) {}
-      autoLinkAndSync();
-    }
-
-    document.getElementById("ratePerSecLabel").textContent =
-      "+" + (hourlyRate / 3600).toFixed(6) + " DBO / sec";
 
     function renderStats() {
       document.getElementById("totalBalance").textContent = state.balance.toFixed(2);
       document.getElementById("minedDisplay").textContent = state.pendingStock.toFixed(6);
-
-      const pct = Math.min(100, Math.max(0, (state.pendingStock / maxStock) * 100));
-      document.getElementById("stockLabel").textContent =
-        pct.toFixed(1) + "% • " + state.pendingStock.toFixed(4) + " / " + maxStock.toFixed(2);
+      const pct = Math.min(100, Math.max(0, (state.pendingStock / MAX_STOCK) * 100));
+      document.getElementById("stockLabel").textContent = pct.toFixed(1) + "% • " + state.pendingStock.toFixed(4) + " / 150.00";
       document.getElementById("stockBar").style.width = Math.max(2, pct) + "%";
     }
-
-    setInterval(() => {
-      if (state.pendingStock < maxStock) {
-        state.pendingStock = Math.min(maxStock, state.pendingStock + ratePerTick);
-        renderStats();
-      }
-    }, 100);
-
-    setInterval(saveState, 5000);
-
-    const floatGainEl = document.getElementById("floatGain");
-    document.getElementById("mineCore").addEventListener("click", () => {
-      const tapBonus = 0.05;
-      state.pendingStock = Math.min(maxStock, state.pendingStock + tapBonus);
-      renderStats();
-      saveState();
-
-      floatGainEl.textContent = "+" + tapBonus.toFixed(4) + " DBO";
-      floatGainEl.classList.remove("show");
-      void floatGainEl.offsetWidth;
-      floatGainEl.classList.add("show");
-      setTimeout(() => floatGainEl.classList.remove("show"), 550);
-
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
-    });
-
-    document.getElementById("claimBtn").addEventListener("click", () => {
-      if (state.pendingStock <= 0) {
-        showToast("المخزون فارغ حالياً، انتظر العداد أو اضغط للتعزيز");
-        return;
-      }
-      const claimed = state.pendingStock;
-      state.balance += claimed;
-      state.pendingStock = 0;
-      renderStats();
-      saveState();
-      showToast("تم جمع +" + claimed.toFixed(4) + " DBO لحساب ID: " + memberId);
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
-    });
 
     function restoreTasks() {
       document.querySelectorAll(".btn-claim").forEach((btn, idx) => {
@@ -996,22 +681,77 @@ const INDEX_HTML = `<!DOCTYPE html>
       });
     }
 
+    async function linkWalletOnce() {
+      const badge = document.getElementById("walletBadge");
+      const status = document.getElementById("walletStatusText");
+      try {
+        const res = await fetch("/api/wallet/link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            memberId,
+            name: displayName,
+            balance: state.balance,
+            pendingStock: state.pendingStock,
+            claimedTasks: state.claimedTasks
+          })
+        });
+        const data = await res.json();
+        if (data && data.ok) {
+          badge.textContent = "مرتبط تلقائياً بالسيرفر";
+          status.textContent = "ربط نشط عبر /api/wallet/link (" + walletRef + ")";
+          return;
+        }
+      } catch (_) {}
+      badge.textContent = "مرتبط محلياً";
+      status.textContent = "تم التفعيل بـ " + walletRef;
+    }
+
+    function persistAndLink() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+      linkWalletOnce();
+    }
+
+    setInterval(() => {
+      if (state.pendingStock < MAX_STOCK) {
+        state.pendingStock = Math.min(MAX_STOCK, state.pendingStock + RATE_PER_TICK);
+        renderStats();
+      }
+    }, 100);
+
+    setInterval(persistAndLink, 6000);
+
+    document.getElementById("mineCore").addEventListener("click", () => {
+      state.pendingStock = Math.min(MAX_STOCK, state.pendingStock + 0.05);
+      renderStats();
+      persistAndLink();
+    });
+
+    document.getElementById("claimBtn").addEventListener("click", () => {
+      if (state.pendingStock <= 0) {
+        showToast("لا يوجد رصيد معلق للجمع حالياً");
+        return;
+      }
+      const gained = state.pendingStock;
+      state.balance += gained;
+      state.pendingStock = 0;
+      renderStats();
+      persistAndLink();
+      showToast("تم جمع +" + gained.toFixed(4) + " DBO");
+    });
+
     function completeTask(btn) {
       const buttons = Array.from(document.querySelectorAll(".btn-claim"));
       const idx = buttons.indexOf(btn);
       if (btn.classList.contains("done")) return;
-
       const reward = parseFloat(btn.getAttribute("data-reward") || "0");
       state.balance += reward;
-      if (idx !== -1 && !state.claimedTasks.includes(idx)) {
-        state.claimedTasks.push(idx);
-      }
+      if (idx !== -1 && !state.claimedTasks.includes(idx)) state.claimedTasks.push(idx);
       btn.textContent = "مكتمل ✓";
       btn.classList.add("done");
       renderStats();
-      saveState();
-      showToast("تم استلام مكافأة +" + reward + " DBO");
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+      persistAndLink();
+      showToast("تم إضافة +" + reward + " DBO");
     }
 
     function switchTab(btn) {
@@ -1023,8 +763,7 @@ const INDEX_HTML = `<!DOCTYPE html>
 
     renderStats();
     restoreTasks();
-    renderAutoLinkStatus(false);
-    autoLinkAndSync();
+    linkWalletOnce();
   </script>
 </body>
 </html>`;
@@ -1034,6 +773,10 @@ app.get('/', (req, res) => {
   res.send(INDEX_HTML);
 });
 
+app.use((req, res) => {
+  res.status(404).json({ ok: false, error: 'not_found' });
+});
+
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`DEBO server running on port ${PORT}`);
+  console.log(`DEBO unified server running on port ${PORT}`);
 });
