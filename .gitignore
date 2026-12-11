@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+*.db
+app/media/files/*
+!app/media/files/.gitkeep
