@@ -50,7 +50,6 @@ function ensureMemberRecord(store, memberId, memberName) {
       pendingStock: 0.0764,
       claimedTasks: [],
       walletAddress: '',
-      walletPublicKey: '',
       walletName: '',
       walletLinked: false,
       walletRef: `TG-ID-${id}`,
@@ -66,7 +65,6 @@ function ensureMemberRecord(store, memberId, memberName) {
       ? store[id].claimedTasks.filter((i) => Number.isInteger(i) && i >= 0)
       : [];
     store[id].walletAddress = cleanText(store[id].walletAddress, 140);
-    store[id].walletPublicKey = cleanText(store[id].walletPublicKey, 140);
     store[id].walletName = cleanText(store[id].walletName, 80);
     store[id].walletLinked = Boolean(store[id].walletAddress);
     store[id].walletRef = `TG-ID-${id}`;
@@ -76,31 +74,7 @@ function ensureMemberRecord(store, memberId, memberName) {
   return store[id];
 }
 
-// ملف تعريف التطبيق الخاص ببروتوكول TON Connect
-app.get('/tonconnect-manifest.json', (req, res) => {
-  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
-  const origin = `${proto}://${host}`;
-
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.json({
-    url: origin,
-    name: 'DEBO Station',
-    iconUrl: `${origin}/icon.svg`
-  });
-});
-
-app.get('/icon.svg', (req, res) => {
-  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-  res.send(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">' +
-      '<rect width="128" height="128" rx="28" fill="#e6b646"/>' +
-      '<text x="64" y="84" font-size="68" font-weight="900" text-anchor="middle" fill="#161003">D</text>' +
-    '</svg>'
-  );
-});
-
-// المسار الوحيد المعتمد لربط المحفظة وحفظ بيانات العضو
+// المسار الوحيد المعتمد لربط محفظة تيليجرام وحفظ بيانات العضو
 app.post('/api/wallet/link', (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const memberId = String(body.memberId || '').trim();
@@ -123,9 +97,6 @@ app.post('/api/wallet/link', (req, res) => {
   if (typeof body.walletName === 'string') {
     member.walletName = cleanText(body.walletName, 80);
   }
-  if (typeof body.walletPublicKey === 'string') {
-    member.walletPublicKey = cleanText(body.walletPublicKey, 140);
-  }
   if (typeof body.walletAddress === 'string') {
     const addr = cleanText(body.walletAddress, 140);
     member.walletAddress = addr;
@@ -134,7 +105,6 @@ app.post('/api/wallet/link', (req, res) => {
       member.linkedAt = new Date().toISOString();
     }
     if (!addr) {
-      member.walletPublicKey = '';
       member.walletName = '';
       member.linkedAt = null;
     }
@@ -147,7 +117,6 @@ app.post('/api/wallet/link', (req, res) => {
     memberId: member.memberId,
     walletLinked: member.walletLinked,
     walletAddress: member.walletAddress,
-    walletPublicKey: member.walletPublicKey,
     walletName: member.walletName,
     walletRef: member.walletRef,
     linkedAt: member.linkedAt,
@@ -162,7 +131,6 @@ const INDEX_HTML = `<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>DEBO — محطة التعدين الذهبية</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js" defer></script>
   <style>
     :root {
       --bg-black: #060608;
@@ -199,21 +167,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       border: 1px solid var(--border-gold);
       border-radius: 20px;
       padding: 11px 14px;
-    }
-
-    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-
-    .brand-badge {
-      width: 40px;
-      height: 40px;
-      border-radius: 13px;
-      background: var(--gold-grad);
-      color: #161003;
-      font-weight: 900;
-      font-size: 19px;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
     }
 
     .brand-title {
@@ -389,32 +342,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       cursor: pointer;
     }
 
-    .btn-secondary {
-      width: 100%;
-      border: 1px solid var(--border-gold);
-      border-radius: 14px;
-      padding: 11px 14px;
-      font-size: 13px;
-      font-weight: 800;
-      color: var(--gold-bright);
-      background: rgba(230, 182, 70, 0.1);
-      cursor: pointer;
-      margin-top: 8px;
-    }
-
-    .btn-disconnect {
-      width: 100%;
-      border: 1px solid rgba(255, 110, 110, 0.35);
-      border-radius: 14px;
-      padding: 10px 14px;
-      font-size: 12px;
-      font-weight: 800;
-      color: #ff9e9e;
-      background: rgba(255, 80, 80, 0.1);
-      cursor: pointer;
-      margin-top: 8px;
-    }
-
     .section-title { font-size: 15px; font-weight: 800; margin: 0 0 12px; color: var(--gold-bright); }
 
     .task-item {
@@ -459,8 +386,6 @@ const INDEX_HTML = `<!DOCTYPE html>
     .member-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; padding: 6px 0; }
     .member-row span:first-child { color: var(--text-muted); }
     .member-row span:last-child { color: var(--gold-bright); font-weight: 800; direction: ltr; word-break: break-all; text-align: left; }
-
-    .tc-wrap { display: flex; justify-content: center; margin: 10px 0; min-height: 10px; }
 
     .wallet-panel {
       background: rgba(8, 8, 12, 0.78);
@@ -530,13 +455,10 @@ const INDEX_HTML = `<!DOCTYPE html>
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-badge">D</div>
-        <div style="min-width:0;">
-          <div class="brand-title">DEBO STATION</div>
-          <div class="brand-sub" id="tgUserName">حساب العضو</div>
-          <div class="id-tag" id="headerMemberId">ID: --</div>
-        </div>
+      <div style="min-width:0;">
+        <div class="brand-title">DEBO STATION</div>
+        <div class="brand-sub" id="tgUserName">حساب العضو</div>
+        <div class="id-tag" id="headerMemberId">ID: --</div>
       </div>
       <div class="balance-pill"><span id="totalBalance">0.00</span> DBO</div>
     </header>
@@ -616,27 +538,20 @@ const INDEX_HTML = `<!DOCTYPE html>
 
     <section id="view-wallet" class="view">
       <div class="card">
-        <h2 class="section-title" style="text-align:center;">ربط محفظة تيليجرام / TON</h2>
-        <p class="wallet-desc">اربط محفظتك عبر TON Connect أو عبر محفظة تيليجرام لتسجيل الربط بحسابك على Telegram ID.</p>
+        <h2 class="section-title" style="text-align:center;">ربط محفظة تيليجرام</h2>
+        <p class="wallet-desc">اربط محفظة تيليجرام بحسابك عبر مسار ربط واحد موحّد.</p>
 
         <div class="member-card">
           <div class="member-row"><span>العضو</span><span id="memberNameVal">غير محدد</span></div>
           <div class="member-row"><span>معرف العضو (Telegram ID)</span><span id="memberIdVal">غير متوفر</span></div>
-          <div class="member-row"><span>المحفظة</span><span id="walletProviderVal">--</span></div>
-          <div class="member-row"><span>عنوان / مرجع المحفظة</span><span id="linkedAddressVal">غير مرتبطة</span></div>
+          <div class="member-row"><span>معرف المحفظة</span><span id="linkedAddressVal">غير مرتبطة</span></div>
         </div>
 
-        <div class="tc-wrap">
-          <div id="tonconnect-btn"></div>
-        </div>
-
-        <button class="btn-gold" id="connectTonBtn" type="button">ربط عبر TON Connect</button>
-        <button class="btn-secondary" id="linkTgWalletBtn" type="button">ربط محفظة تيليجرام (@wallet)</button>
-        <button class="btn-disconnect" id="disconnectTonBtn" type="button" style="display:none;">فصل المحفظة</button>
+        <button class="btn-gold" id="linkTgWalletBtn" type="button">ربط محفظة تيليجرام</button>
 
         <div class="wallet-panel">
           <div class="wallet-badge" id="walletBadge">غير مرتبطة</div>
-          <div class="wallet-status" id="walletStatusText">اختر طريقة الربط لتسجيل المحفظة على حسابك</div>
+          <div class="wallet-status" id="walletStatusText">اضغط ربط محفظة تيليجرام لحفظ الربط على حسابك</div>
         </div>
         <div class="toast" id="toastMsg"></div>
       </div>
@@ -679,7 +594,7 @@ const INDEX_HTML = `<!DOCTYPE html>
     document.getElementById("memberNameVal").textContent = displayName;
     document.getElementById("memberIdVal").textContent = memberId;
 
-    const STORAGE_KEY = "debo_tc_v3_" + memberId;
+    const STORAGE_KEY = "debo_tg_single_" + memberId;
     const MAX_STOCK = 150.0;
     const RATE_PER_TICK = 25.0 / 36000.0;
 
@@ -688,7 +603,6 @@ const INDEX_HTML = `<!DOCTYPE html>
       pendingStock: 0.0764,
       claimedTasks: [],
       walletAddress: "",
-      walletPublicKey: "",
       walletName: ""
     };
 
@@ -699,7 +613,6 @@ const INDEX_HTML = `<!DOCTYPE html>
         state.pendingStock = Math.min(MAX_STOCK, Math.max(0, Number(cached.pendingStock) || 0));
         state.claimedTasks = Array.isArray(cached.claimedTasks) ? cached.claimedTasks : [];
         state.walletAddress = typeof cached.walletAddress === "string" ? cached.walletAddress : "";
-        state.walletPublicKey = typeof cached.walletPublicKey === "string" ? cached.walletPublicKey : "";
         state.walletName = typeof cached.walletName === "string" ? cached.walletName : "";
       }
     } catch (_) {}
@@ -714,23 +627,17 @@ const INDEX_HTML = `<!DOCTYPE html>
       const badge = document.getElementById("walletBadge");
       const status = document.getElementById("walletStatusText");
       const addrLabel = document.getElementById("linkedAddressVal");
-      const provLabel = document.getElementById("walletProviderVal");
-      const discBtn = document.getElementById("disconnectTonBtn");
 
       if (state.walletAddress) {
         addrLabel.textContent = state.walletAddress;
-        provLabel.textContent = state.walletName || "Telegram / TON Wallet";
         badge.textContent = "مرتبطة بالعضو " + memberId;
         badge.classList.add("linked");
-        status.textContent = "تم حفظ الربط عبر /api/wallet/link";
-        discBtn.style.display = "block";
+        status.textContent = "تم ربط محفظة تيليجرام وحفظها عبر /api/wallet/link";
       } else {
         addrLabel.textContent = "غير مرتبطة";
-        provLabel.textContent = "--";
         badge.textContent = "غير مرتبطة";
         badge.classList.remove("linked");
-        status.textContent = "اختر طريقة الربط لتسجيل المحفظة على حسابك";
-        discBtn.style.display = "none";
+        status.textContent = "اضغط ربط محفظة تيليجرام لحفظ الربط على حسابك";
       }
     }
 
@@ -764,7 +671,6 @@ const INDEX_HTML = `<!DOCTYPE html>
             pendingStock: state.pendingStock,
             claimedTasks: state.claimedTasks,
             walletAddress: state.walletAddress,
-            walletPublicKey: state.walletPublicKey,
             walletName: state.walletName
           })
         });
@@ -780,72 +686,12 @@ const INDEX_HTML = `<!DOCTYPE html>
       return syncWithServer();
     }
 
-    let tonConnectUI = null;
-    function initTonConnect() {
-      if (tonConnectUI) return;
-      try {
-        if (window.TON_CONNECT_UI && typeof window.TON_CONNECT_UI.TonConnectUI === "function") {
-          tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
-            manifestUrl: window.location.origin + "/tonconnect-manifest.json",
-            buttonRootId: "tonconnect-btn"
-          });
-
-          tonConnectUI.onStatusChange(async (wallet) => {
-            if (wallet && wallet.account && wallet.account.address) {
-              state.walletAddress = wallet.account.address;
-              state.walletPublicKey = wallet.account.publicKey || "";
-              state.walletName = (wallet.device && wallet.device.appName) || "TON Wallet";
-              renderWalletState();
-              const ok = await persistAndSync();
-              showToast(ok ? "تم ربط محفظة TON وحفظها" : "تم ربط محفظة TON محلياً");
-            } else if (!wallet && state.walletName !== "Telegram Wallet (@wallet)") {
-              state.walletAddress = "";
-              state.walletPublicKey = "";
-              state.walletName = "";
-              renderWalletState();
-              await persistAndSync();
-            }
-          });
-        }
-      } catch (_) {}
-    }
-
-    window.addEventListener("load", initTonConnect);
-
-    document.getElementById("connectTonBtn").addEventListener("click", async () => {
-      initTonConnect();
-      if (!tonConnectUI) {
-        showToast("جاري تحميل TON Connect، جرّب مرة أخرى أو استخدم ربط محفظة تيليجرام");
-        return;
-      }
-      try {
-        await tonConnectUI.openModal();
-      } catch (_) {
-        showToast("تعذر فتح نافذة TON Connect في هذا المتصفح");
-      }
-    });
-
     document.getElementById("linkTgWalletBtn").addEventListener("click", async () => {
-      state.walletName = "Telegram Wallet (@wallet)";
+      state.walletName = "Telegram Wallet";
       state.walletAddress = "TG-WALLET-" + memberId;
-      state.walletPublicKey = "";
       renderWalletState();
       const ok = await persistAndSync();
       showToast(ok ? "تم ربط محفظة تيليجرام وحفظها" : "تم ربط محفظة تيليجرام محلياً");
-    });
-
-    document.getElementById("disconnectTonBtn").addEventListener("click", async () => {
-      try {
-        if (tonConnectUI && tonConnectUI.connected) {
-          await tonConnectUI.disconnect();
-        }
-      } catch (_) {}
-      state.walletAddress = "";
-      state.walletPublicKey = "";
-      state.walletName = "";
-      renderWalletState();
-      await persistAndSync();
-      showToast("تم فصل المحفظة");
     });
 
     setInterval(() => {
