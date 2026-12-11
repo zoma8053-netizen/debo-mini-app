@@ -33,6 +33,10 @@ function writeStore(data) {
   }
 }
 
+function cleanStr(val, maxLen = 140) {
+  return typeof val === 'string' ? val.trim().slice(0, maxLen) : '';
+}
+
 function normalizeMember(store, memberId, name) {
   const id = String(memberId || '').trim();
   const cleanName = typeof name === 'string' && name.trim() ? name.trim() : 'عضو تيليجرام';
@@ -45,9 +49,12 @@ function normalizeMember(store, memberId, name) {
       balance: 0,
       pendingStock: 0.0764,
       claimedTasks: [],
-      walletLinked: true,
+      walletAddress: '',
+      walletPublicKey: '',
+      walletName: '',
+      walletLinked: false,
       walletRef: `TG-ID-${id}`,
-      linkedAt: now,
+      linkedAt: null,
       updatedAt: now
     };
   } else {
@@ -58,16 +65,35 @@ function normalizeMember(store, memberId, name) {
     store[id].claimedTasks = Array.isArray(store[id].claimedTasks)
       ? store[id].claimedTasks.filter((idx) => Number.isInteger(idx) && idx >= 0)
       : [];
-    store[id].walletLinked = true;
+    store[id].walletAddress = cleanStr(store[id].walletAddress, 140);
+    store[id].walletPublicKey = cleanStr(store[id].walletPublicKey, 140);
+    store[id].walletName = cleanStr(store[id].walletName, 80);
+    store[id].walletLinked = Boolean(store[id].walletAddress);
     store[id].walletRef = `TG-ID-${id}`;
-    if (!store[id].linkedAt) store[id].linkedAt = now;
     store[id].updatedAt = now;
   }
 
   return store[id];
 }
 
-// المسار الوحيد المعتمد لربط محفظة العضو ومزامنة بياناته
+app.get('/tonconnect-manifest.json', (req, res) => {
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:' + PORT;
+  const origin = `${proto}://${host}`;
+
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.json({
+    url: origin,
+    name: 'DEBO Station',
+    iconUrl: `${origin}/icon.svg`
+  });
+});
+
+app.get('/icon.svg', (req, res) => {
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#e6b646"/><text x="64" y="84" font-size="68" font-weight="900" text-anchor="middle" fill="#161003">D</text></svg>');
+});
+
 app.post('/api/wallet/link', (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const memberId = String(body.memberId || '').trim();
@@ -88,12 +114,35 @@ app.post('/api/wallet/link', (req, res) => {
     member.claimedTasks = body.claimedTasks.filter((idx) => Number.isInteger(idx) && idx >= 0);
   }
 
+  if (typeof body.walletName === 'string') {
+    member.walletName = cleanStr(body.walletName, 80);
+  }
+  if (typeof body.walletPublicKey === 'string') {
+    member.walletPublicKey = cleanStr(body.walletPublicKey, 140);
+  }
+  if (typeof body.walletAddress === 'string') {
+    const addr = cleanStr(body.walletAddress, 140);
+    member.walletAddress = addr;
+    member.walletLinked = Boolean(addr);
+    if (addr && !member.linkedAt) {
+      member.linkedAt = new Date().toISOString();
+    }
+    if (!addr) {
+      member.walletPublicKey = '';
+      member.walletName = '';
+      member.linkedAt = null;
+    }
+  }
+
   writeStore(store);
 
   return res.status(200).json({
     ok: true,
     memberId: member.memberId,
-    walletLinked: true,
+    walletLinked: member.walletLinked,
+    walletAddress: member.walletAddress,
+    walletPublicKey: member.walletPublicKey,
+    walletName: member.walletName,
     walletRef: member.walletRef,
     linkedAt: member.linkedAt,
     member
@@ -107,6 +156,7 @@ const INDEX_HTML = `<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>DEBO — محطة التعدين الذهبية</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
   <style>
     :root {
       --bg-black: #060608;
@@ -244,12 +294,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       font-weight: 800;
     }
 
-    .status-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--success);
-    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
 
     .counter-panel {
       background: rgba(9, 9, 13, 0.82);
@@ -270,20 +315,9 @@ const INDEX_HTML = `<!DOCTYPE html>
       line-height: 1.15;
     }
 
-    .dbo-ticker {
-      margin-top: 4px;
-      font-size: 11px;
-      color: var(--gold-main);
-      font-weight: 700;
-      direction: ltr;
-    }
+    .dbo-ticker { margin-top: 4px; font-size: 11px; color: var(--gold-main); font-weight: 700; direction: ltr; }
 
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-      margin-top: 12px;
-    }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
 
     .mini-stat {
       background: rgba(9, 9, 13, 0.72);
@@ -306,15 +340,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       cursor: pointer;
     }
 
-    .core-ring {
-      width: 148px;
-      height: 148px;
-      border-radius: 50%;
-      padding: 4px;
-      background: var(--gold-grad);
-      transition: transform 0.14s ease;
-    }
-
+    .core-ring { width: 148px; height: 148px; border-radius: 50%; padding: 4px; background: var(--gold-grad); transition: transform 0.14s ease; }
     .core-wrap:active .core-ring { transform: scale(0.94); }
 
     .core-inner {
@@ -339,51 +365,38 @@ const INDEX_HTML = `<!DOCTYPE html>
       margin-bottom: 14px;
     }
 
-    .stock-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-bottom: 8px;
-    }
-
+    .stock-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
     .stock-head span:last-child { color: var(--gold-bright); font-weight: 800; direction: ltr; }
 
-    .progress-track {
-      height: 10px;
-      border-radius: 999px;
-      background: #1b1a24;
-      overflow: hidden;
-    }
-
-    .progress-fill {
-      height: 100%;
-      width: 1%;
-      background: var(--gold-grad);
-      border-radius: 999px;
-      transition: width 0.25s ease;
-    }
+    .progress-track { height: 10px; border-radius: 999px; background: #1b1a24; overflow: hidden; }
+    .progress-fill { height: 100%; width: 1%; background: var(--gold-grad); border-radius: 999px; transition: width 0.25s ease; }
 
     .btn-gold {
       width: 100%;
       border: none;
       border-radius: 16px;
-      padding: 14px 18px;
-      font-size: 15px;
+      padding: 13px 16px;
+      font-size: 14px;
       font-weight: 900;
       color: #161003;
       background: var(--gold-grad);
       cursor: pointer;
     }
 
-    .section-title {
-      font-size: 15px;
+    .btn-disconnect {
+      width: 100%;
+      border: 1px solid rgba(255, 110, 110, 0.35);
+      border-radius: 14px;
+      padding: 10px 14px;
+      font-size: 12px;
       font-weight: 800;
-      margin: 0 0 12px;
-      color: var(--gold-bright);
+      color: #ff9e9e;
+      background: rgba(255, 80, 80, 0.1);
+      cursor: pointer;
+      margin-top: 8px;
     }
+
+    .section-title { font-size: 15px; font-weight: 800; margin: 0 0 12px; color: var(--gold-bright); }
 
     .task-item {
       display: flex;
@@ -412,45 +425,34 @@ const INDEX_HTML = `<!DOCTYPE html>
       cursor: pointer;
     }
 
-    .btn-claim.done {
-      background: rgba(38, 208, 124, 0.14);
-      border-color: rgba(38, 208, 124, 0.36);
-      color: #92f5c3;
-    }
+    .btn-claim.done { background: rgba(38, 208, 124, 0.14); border-color: rgba(38, 208, 124, 0.36); color: #92f5c3; }
 
-    .wallet-box { text-align: center; }
-    .wallet-desc { font-size: 13px; color: var(--text-muted); line-height: 1.65; margin-bottom: 14px; }
+    .wallet-desc { font-size: 13px; color: var(--text-muted); line-height: 1.65; margin-bottom: 14px; text-align: center; }
 
     .member-card {
       background: rgba(8, 8, 12, 0.78);
       border: 1px solid rgba(230, 182, 70, 0.22);
       border-radius: 16px;
       padding: 12px 14px;
-      margin-bottom: 12px;
-      text-align: right;
+      margin-bottom: 14px;
     }
 
-    .member-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      padding: 6px 0;
-    }
-
+    .member-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; padding: 6px 0; }
     .member-row span:first-child { color: var(--text-muted); }
-    .member-row span:last-child { color: var(--gold-bright); font-weight: 800; direction: ltr; }
+    .member-row span:last-child { color: var(--gold-bright); font-weight: 800; direction: ltr; word-break: break-all; text-align: left; }
+
+    .tc-wrap { display: flex; justify-content: center; margin: 12px 0; }
 
     .wallet-panel {
       background: rgba(8, 8, 12, 0.78);
-      border: 1px solid rgba(38, 208, 124, 0.28);
+      border: 1px solid rgba(230, 182, 70, 0.25);
       border-radius: 18px;
-      padding: 16px 14px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 8px;
+      margin-top: 12px;
     }
 
     .wallet-badge {
@@ -460,13 +462,18 @@ const INDEX_HTML = `<!DOCTYPE html>
       border-radius: 999px;
       font-size: 12px;
       font-weight: 800;
+      background: rgba(230, 182, 70, 0.14);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-bright);
+    }
+
+    .wallet-badge.linked {
       background: rgba(38, 208, 124, 0.14);
-      border: 1px solid rgba(38, 208, 124, 0.38);
+      border-color: rgba(38, 208, 124, 0.38);
       color: #92f5c3;
     }
 
-    .wallet-status { font-size: 12px; font-weight: 700; color: var(--gold-bright); word-break: break-all; }
-
+    .wallet-status { font-size: 12px; font-weight: 700; color: var(--text-muted); word-break: break-all; text-align: center; }
     .toast { margin-top: 10px; font-size: 12px; font-weight: 700; color: #92f5c3; min-height: 18px; text-align: center; }
 
     .view { display: none; }
@@ -589,17 +596,27 @@ const INDEX_HTML = `<!DOCTYPE html>
     </section>
 
     <section id="view-wallet" class="view">
-      <div class="card wallet-box">
-        <h2 class="section-title">ربط المحفظة التلقائي</h2>
-        <p class="wallet-desc">يتم ربط حسابك تلقائياً بـ <strong>ID</strong> تيليجرام عبر مسار ربط واحد موحّد.</p>
+      <div class="card">
+        <h2 class="section-title" style="text-align:center;">ربط محفظة تيليجرام / TON</h2>
+        <p class="wallet-desc">اربط محفظتك عبر TON Connect لتسجيل عنوان المحفظة الحقيقي بحسابك على Telegram ID.</p>
+
         <div class="member-card">
           <div class="member-row"><span>العضو</span><span id="memberNameVal">غير محدد</span></div>
           <div class="member-row"><span>معرف العضو (Telegram ID)</span><span id="memberIdVal">غير متوفر</span></div>
-          <div class="member-row"><span>معرف الربط</span><span id="walletRefVal">--</span></div>
+          <div class="member-row"><span>المحفظة</span><span id="walletProviderVal">--</span></div>
+          <div class="member-row"><span>عنوان المحفظة</span><span id="linkedAddressVal">غير مرتبطة</span></div>
         </div>
+
+        <div class="tc-wrap">
+          <div id="tonconnect-btn"></div>
+        </div>
+
+        <button class="btn-gold" id="connectTonBtn" type="button">ربط محفظة تيليجرام / TON</button>
+        <button class="btn-disconnect" id="disconnectTonBtn" type="button" style="display:none;">فصل المحفظة</button>
+
         <div class="wallet-panel">
-          <div class="wallet-badge" id="walletBadge">مرتبط تلقائياً</div>
-          <div class="wallet-status" id="walletStatusText">جاري الربط...</div>
+          <div class="wallet-badge" id="walletBadge">غير مرتبطة</div>
+          <div class="wallet-status" id="walletStatusText">اضغط ربط محفظة تيليجرام / TON لفتح قائمة المحافظ</div>
         </div>
         <div class="toast" id="toastMsg"></div>
       </div>
@@ -637,31 +654,64 @@ const INDEX_HTML = `<!DOCTYPE html>
       } catch (_) {}
     }
 
-    const walletRef = "TG-ID-" + memberId;
     document.getElementById("tgUserName").textContent = "مرحباً، " + displayName;
     document.getElementById("headerMemberId").textContent = "ID: " + memberId;
     document.getElementById("memberNameVal").textContent = displayName;
     document.getElementById("memberIdVal").textContent = memberId;
-    document.getElementById("walletRefVal").textContent = walletRef;
 
-    const STORAGE_KEY = "debo_clean_" + memberId;
+    const STORAGE_KEY = "debo_tc_" + memberId;
     const MAX_STOCK = 150.0;
     const RATE_PER_TICK = 25.0 / 36000.0;
 
-    let state = { balance: 0, pendingStock: 0.0764, claimedTasks: [] };
+    let state = {
+      balance: 0,
+      pendingStock: 0.0764,
+      claimedTasks: [],
+      walletAddress: "",
+      walletPublicKey: "",
+      walletName: ""
+    };
+
     try {
       const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
       if (cached) {
         state.balance = Math.max(0, Number(cached.balance) || 0);
         state.pendingStock = Math.min(MAX_STOCK, Math.max(0, Number(cached.pendingStock) || 0));
         state.claimedTasks = Array.isArray(cached.claimedTasks) ? cached.claimedTasks : [];
+        state.walletAddress = typeof cached.walletAddress === "string" ? cached.walletAddress : "";
+        state.walletPublicKey = typeof cached.walletPublicKey === "string" ? cached.walletPublicKey : "";
+        state.walletName = typeof cached.walletName === "string" ? cached.walletName : "";
       }
     } catch (_) {}
 
     function showToast(msg) {
       const el = document.getElementById("toastMsg");
       el.textContent = msg;
-      setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 2600);
+      setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 2800);
+    }
+
+    function renderWalletState() {
+      const badge = document.getElementById("walletBadge");
+      const status = document.getElementById("walletStatusText");
+      const addrLabel = document.getElementById("linkedAddressVal");
+      const provLabel = document.getElementById("walletProviderVal");
+      const discBtn = document.getElementById("disconnectTonBtn");
+
+      if (state.walletAddress) {
+        addrLabel.textContent = state.walletAddress;
+        provLabel.textContent = state.walletName || "TON Wallet";
+        badge.textContent = "مرتبطة بالعضو " + memberId;
+        badge.classList.add("linked");
+        status.textContent = "تم ربط المحفظة وحفظها عبر /api/wallet/link";
+        discBtn.style.display = "block";
+      } else {
+        addrLabel.textContent = "غير مرتبطة";
+        provLabel.textContent = "--";
+        badge.textContent = "غير مرتبطة";
+        badge.classList.remove("linked");
+        status.textContent = "اضغط ربط محفظة تيليجرام / TON لفتح قائمة المحافظ";
+        discBtn.style.display = "none";
+      }
     }
 
     function renderStats() {
@@ -670,6 +720,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       const pct = Math.min(100, Math.max(0, (state.pendingStock / MAX_STOCK) * 100));
       document.getElementById("stockLabel").textContent = pct.toFixed(1) + "% • " + state.pendingStock.toFixed(4) + " / 150.00";
       document.getElementById("stockBar").style.width = Math.max(2, pct) + "%";
+      renderWalletState();
     }
 
     function restoreTasks() {
@@ -681,9 +732,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       });
     }
 
-    async function linkWalletOnce() {
-      const badge = document.getElementById("walletBadge");
-      const status = document.getElementById("walletStatusText");
+    async function syncWithServer() {
       try {
         const res = await fetch("/api/wallet/link", {
           method: "POST",
@@ -693,24 +742,83 @@ const INDEX_HTML = `<!DOCTYPE html>
             name: displayName,
             balance: state.balance,
             pendingStock: state.pendingStock,
-            claimedTasks: state.claimedTasks
+            claimedTasks: state.claimedTasks,
+            walletAddress: state.walletAddress,
+            walletPublicKey: state.walletPublicKey,
+            walletName: state.walletName
           })
         });
         const data = await res.json();
-        if (data && data.ok) {
-          badge.textContent = "مرتبط تلقائياً بالسيرفر";
-          status.textContent = "ربط نشط عبر /api/wallet/link (" + walletRef + ")";
-          return;
-        }
-      } catch (_) {}
-      badge.textContent = "مرتبط محلياً";
-      status.textContent = "تم التفعيل بـ " + walletRef;
+        return Boolean(data && data.ok);
+      } catch (_) {
+        return false;
+      }
     }
 
-    function persistAndLink() {
+    function persistAndSync() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
-      linkWalletOnce();
+      return syncWithServer();
     }
+
+    let tonConnectUI = null;
+    if (window.TON_CONNECT_UI && typeof window.TON_CONNECT_UI.TonConnectUI === "function") {
+      try {
+        tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
+          manifestUrl: window.location.origin + "/tonconnect-manifest.json",
+          buttonRootId: "tonconnect-btn",
+          actionsConfiguration: {
+            twaReturnUrl: tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param
+              ? undefined
+              : "https://t.me"
+          }
+        });
+
+        tonConnectUI.onStatusChange(async (wallet) => {
+          if (wallet && wallet.account && wallet.account.address) {
+            state.walletAddress = wallet.account.address;
+            state.walletPublicKey = wallet.account.publicKey || "";
+            state.walletName = (wallet.device && wallet.device.appName) || "Telegram / TON Wallet";
+            renderWalletState();
+            const ok = await persistAndSync();
+            showToast(ok ? "تم ربط المحفظة وحفظها بنجاح" : "تم ربط المحفظة محلياً");
+          } else if (!wallet && state.walletAddress) {
+            state.walletAddress = "";
+            state.walletPublicKey = "";
+            state.walletName = "";
+            renderWalletState();
+            await persistAndSync();
+          }
+        });
+      } catch (err) {
+        console.error("TON Connect init error:", err);
+      }
+    }
+
+    document.getElementById("connectTonBtn").addEventListener("click", async () => {
+      if (!tonConnectUI) {
+        showToast("تعذر تحميل TON Connect، تحقق من الاتصال بالإنترنت");
+        return;
+      }
+      try {
+        await tonConnectUI.openModal();
+      } catch (_) {
+        showToast("تعذر فتح نافذة المحافظ");
+      }
+    });
+
+    document.getElementById("disconnectTonBtn").addEventListener("click", async () => {
+      try {
+        if (tonConnectUI && tonConnectUI.connected) {
+          await tonConnectUI.disconnect();
+        }
+      } catch (_) {}
+      state.walletAddress = "";
+      state.walletPublicKey = "";
+      state.walletName = "";
+      renderWalletState();
+      await persistAndSync();
+      showToast("تم فصل المحفظة");
+    });
 
     setInterval(() => {
       if (state.pendingStock < MAX_STOCK) {
@@ -719,12 +827,12 @@ const INDEX_HTML = `<!DOCTYPE html>
       }
     }, 100);
 
-    setInterval(persistAndLink, 6000);
+    setInterval(persistAndSync, 6000);
 
     document.getElementById("mineCore").addEventListener("click", () => {
       state.pendingStock = Math.min(MAX_STOCK, state.pendingStock + 0.05);
       renderStats();
-      persistAndLink();
+      persistAndSync();
     });
 
     document.getElementById("claimBtn").addEventListener("click", () => {
@@ -736,7 +844,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       state.balance += gained;
       state.pendingStock = 0;
       renderStats();
-      persistAndLink();
+      persistAndSync();
       showToast("تم جمع +" + gained.toFixed(4) + " DBO");
     });
 
@@ -750,7 +858,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       btn.textContent = "مكتمل ✓";
       btn.classList.add("done");
       renderStats();
-      persistAndLink();
+      persistAndSync();
       showToast("تم إضافة +" + reward + " DBO");
     }
 
@@ -763,7 +871,7 @@ const INDEX_HTML = `<!DOCTYPE html>
 
     renderStats();
     restoreTasks();
-    linkWalletOnce();
+    syncWithServer();
   </script>
 </body>
 </html>`;
