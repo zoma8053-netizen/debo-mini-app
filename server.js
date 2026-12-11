@@ -51,7 +51,7 @@ function ensureMemberRecord(store, memberId, memberName) {
       claimedTasks: [],
       walletAddress: '',
       walletName: '',
-      walletLinked: false,
+      walletConfirmed: false,
       walletRef: `TG-ID-${id}`,
       linkedAt: null,
       updatedAt: now
@@ -66,7 +66,7 @@ function ensureMemberRecord(store, memberId, memberName) {
       : [];
     store[id].walletAddress = cleanText(store[id].walletAddress, 140);
     store[id].walletName = cleanText(store[id].walletName, 80);
-    store[id].walletLinked = Boolean(store[id].walletAddress);
+    store[id].walletConfirmed = Boolean(store[id].walletConfirmed && store[id].walletAddress);
     store[id].walletRef = `TG-ID-${id}`;
     store[id].updatedAt = now;
   }
@@ -74,7 +74,7 @@ function ensureMemberRecord(store, memberId, memberName) {
   return store[id];
 }
 
-// المسار الوحيد المعتمد لربط محفظة تيليجرام وحفظ بيانات العضو
+// المسار الوحيد المعتمد لحفظ الربط بعد تأكيد العضو
 app.post('/api/wallet/link', (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const memberId = String(body.memberId || '').trim();
@@ -94,19 +94,21 @@ app.post('/api/wallet/link', (req, res) => {
   if (Array.isArray(body.claimedTasks)) {
     member.claimedTasks = body.claimedTasks.filter((i) => Number.isInteger(i) && i >= 0);
   }
-  if (typeof body.walletName === 'string') {
-    member.walletName = cleanText(body.walletName, 80);
-  }
-  if (typeof body.walletAddress === 'string') {
+
+  if (body.action === 'unlink') {
+    member.walletAddress = '';
+    member.walletName = '';
+    member.walletConfirmed = false;
+    member.linkedAt = null;
+  } else if (body.confirmed === true && typeof body.walletAddress === 'string') {
     const addr = cleanText(body.walletAddress, 140);
-    member.walletAddress = addr;
-    member.walletLinked = Boolean(addr);
-    if (addr && !member.linkedAt) {
-      member.linkedAt = new Date().toISOString();
-    }
-    if (!addr) {
-      member.walletName = '';
-      member.linkedAt = null;
+    if (addr) {
+      member.walletAddress = addr;
+      member.walletName = cleanText(body.walletName || 'Telegram Wallet', 80);
+      member.walletConfirmed = true;
+      if (!member.linkedAt) {
+        member.linkedAt = new Date().toISOString();
+      }
     }
   }
 
@@ -115,7 +117,7 @@ app.post('/api/wallet/link', (req, res) => {
   return res.status(200).json({
     ok: true,
     memberId: member.memberId,
-    walletLinked: member.walletLinked,
+    walletConfirmed: member.walletConfirmed,
     walletAddress: member.walletAddress,
     walletName: member.walletName,
     walletRef: member.walletRef,
@@ -342,6 +344,33 @@ const INDEX_HTML = `<!DOCTYPE html>
       cursor: pointer;
     }
 
+    .btn-cancel {
+      width: 100%;
+      border: 1px solid rgba(255, 130, 130, 0.35);
+      border-radius: 14px;
+      padding: 10px 14px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #ffb0b0;
+      background: rgba(255, 80, 80, 0.1);
+      cursor: pointer;
+      margin-top: 8px;
+    }
+
+    .confirm-box {
+      display: none;
+      margin-top: 12px;
+      padding: 14px;
+      border-radius: 16px;
+      background: rgba(18, 16, 26, 0.94);
+      border: 1px solid var(--border-gold);
+      text-align: center;
+    }
+
+    .confirm-box.show { display: block; }
+    .confirm-title { font-size: 13px; font-weight: 800; color: var(--gold-bright); margin-bottom: 6px; }
+    .confirm-text { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; line-height: 1.5; }
+
     .section-title { font-size: 15px; font-weight: 800; margin: 0 0 12px; color: var(--gold-bright); }
 
     .task-item {
@@ -539,7 +568,7 @@ const INDEX_HTML = `<!DOCTYPE html>
     <section id="view-wallet" class="view">
       <div class="card">
         <h2 class="section-title" style="text-align:center;">ربط محفظة تيليجرام</h2>
-        <p class="wallet-desc">اربط محفظة تيليجرام بحسابك عبر مسار ربط واحد موحّد.</p>
+        <p class="wallet-desc">لا يتم الربط تلقائياً؛ اضغط الزر ثم أكد عملية الربط لحفظ المحفظة على حسابك.</p>
 
         <div class="member-card">
           <div class="member-row"><span>العضو</span><span id="memberNameVal">غير محدد</span></div>
@@ -547,11 +576,20 @@ const INDEX_HTML = `<!DOCTYPE html>
           <div class="member-row"><span>معرف المحفظة</span><span id="linkedAddressVal">غير مرتبطة</span></div>
         </div>
 
-        <button class="btn-gold" id="linkTgWalletBtn" type="button">ربط محفظة تيليجرام</button>
+        <button class="btn-gold" id="requestLinkBtn" type="button">ربط محفظة تيليجرام</button>
+
+        <div class="confirm-box" id="confirmBox">
+          <div class="confirm-title">تأكيد عملية ربط المحفظة</div>
+          <div class="confirm-text" id="confirmSummary">هل تؤكد ربط محفظة تيليجرام بهذا الحساب؟</div>
+          <button class="btn-gold" id="confirmLinkBtn" type="button">تأكيد الربط</button>
+          <button class="btn-cancel" id="cancelLinkBtn" type="button">إلغاء</button>
+        </div>
+
+        <button class="btn-cancel" id="unlinkBtn" type="button" style="display:none;">إلغاء ربط المحفظة</button>
 
         <div class="wallet-panel">
           <div class="wallet-badge" id="walletBadge">غير مرتبطة</div>
-          <div class="wallet-status" id="walletStatusText">اضغط ربط محفظة تيليجرام لحفظ الربط على حسابك</div>
+          <div class="wallet-status" id="walletStatusText">بانتظار ضغط ربط المحفظة وتأكيد العملية</div>
         </div>
         <div class="toast" id="toastMsg"></div>
       </div>
@@ -594,16 +632,18 @@ const INDEX_HTML = `<!DOCTYPE html>
     document.getElementById("memberNameVal").textContent = displayName;
     document.getElementById("memberIdVal").textContent = memberId;
 
-    const STORAGE_KEY = "debo_tg_single_" + memberId;
+    const STORAGE_KEY = "debo_tg_confirm_" + memberId;
     const MAX_STOCK = 150.0;
     const RATE_PER_TICK = 25.0 / 36000.0;
 
+    // تبدأ المحفظة دائماً غير مرتبطة حتى يؤكد العضو عملية الربط صراحةً
     let state = {
       balance: 0,
       pendingStock: 0.0764,
       claimedTasks: [],
       walletAddress: "",
-      walletName: ""
+      walletName: "",
+      walletConfirmed: false
     };
 
     try {
@@ -612,8 +652,11 @@ const INDEX_HTML = `<!DOCTYPE html>
         state.balance = Math.max(0, Number(cached.balance) || 0);
         state.pendingStock = Math.min(MAX_STOCK, Math.max(0, Number(cached.pendingStock) || 0));
         state.claimedTasks = Array.isArray(cached.claimedTasks) ? cached.claimedTasks : [];
-        state.walletAddress = typeof cached.walletAddress === "string" ? cached.walletAddress : "";
-        state.walletName = typeof cached.walletName === "string" ? cached.walletName : "";
+        if (cached.walletConfirmed === true && typeof cached.walletAddress === "string" && cached.walletAddress.trim()) {
+          state.walletAddress = cached.walletAddress.trim();
+          state.walletName = typeof cached.walletName === "string" ? cached.walletName : "Telegram Wallet";
+          state.walletConfirmed = true;
+        }
       }
     } catch (_) {}
 
@@ -627,17 +670,23 @@ const INDEX_HTML = `<!DOCTYPE html>
       const badge = document.getElementById("walletBadge");
       const status = document.getElementById("walletStatusText");
       const addrLabel = document.getElementById("linkedAddressVal");
+      const reqBtn = document.getElementById("requestLinkBtn");
+      const unlinkBtn = document.getElementById("unlinkBtn");
 
-      if (state.walletAddress) {
+      if (state.walletConfirmed && state.walletAddress) {
         addrLabel.textContent = state.walletAddress;
-        badge.textContent = "مرتبطة بالعضو " + memberId;
+        badge.textContent = "مرتبطة ومؤكدة للعضو " + memberId;
         badge.classList.add("linked");
-        status.textContent = "تم ربط محفظة تيليجرام وحفظها عبر /api/wallet/link";
+        status.textContent = "تم تأكيد ربط المحفظة وحفظها عبر /api/wallet/link";
+        reqBtn.style.display = "none";
+        unlinkBtn.style.display = "block";
       } else {
         addrLabel.textContent = "غير مرتبطة";
         badge.textContent = "غير مرتبطة";
         badge.classList.remove("linked");
-        status.textContent = "اضغط ربط محفظة تيليجرام لحفظ الربط على حسابك";
+        status.textContent = "بانتظار ضغط ربط المحفظة وتأكيد العملية";
+        reqBtn.style.display = "block";
+        unlinkBtn.style.display = "none";
       }
     }
 
@@ -659,7 +708,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       });
     }
 
-    async function syncWithServer() {
+    async function syncWithServer(extraPayload = {}) {
       try {
         const res = await fetch("/api/wallet/link", {
           method: "POST",
@@ -670,8 +719,10 @@ const INDEX_HTML = `<!DOCTYPE html>
             balance: state.balance,
             pendingStock: state.pendingStock,
             claimedTasks: state.claimedTasks,
-            walletAddress: state.walletAddress,
-            walletName: state.walletName
+            walletAddress: state.walletConfirmed ? state.walletAddress : "",
+            walletName: state.walletConfirmed ? state.walletName : "",
+            confirmed: Boolean(state.walletConfirmed),
+            ...extraPayload
           })
         });
         const data = await res.json();
@@ -681,17 +732,44 @@ const INDEX_HTML = `<!DOCTYPE html>
       }
     }
 
-    function persistAndSync() {
+    function persistAndSync(extraPayload = {}) {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
-      return syncWithServer();
+      return syncWithServer(extraPayload);
     }
 
-    document.getElementById("linkTgWalletBtn").addEventListener("click", async () => {
-      state.walletName = "Telegram Wallet";
+    document.getElementById("requestLinkBtn").addEventListener("click", () => {
+      const candidateRef = "TG-WALLET-" + memberId;
+      document.getElementById("confirmSummary").textContent =
+        "سيتم ربط المعرف " + candidateRef + " بحساب العضو " + memberId + " بعد ضغط تأكيد الربط.";
+      document.getElementById("confirmBox").classList.add("show");
+    });
+
+    document.getElementById("cancelLinkBtn").addEventListener("click", () => {
+      document.getElementById("confirmBox").classList.remove("show");
+      showToast("تم إلغاء عملية الربط");
+    });
+
+    document.getElementById("confirmLinkBtn").addEventListener("click", async () => {
       state.walletAddress = "TG-WALLET-" + memberId;
+      state.walletName = "Telegram Wallet";
+      state.walletConfirmed = true;
+      document.getElementById("confirmBox").classList.remove("show");
       renderWalletState();
-      const ok = await persistAndSync();
-      showToast(ok ? "تم ربط محفظة تيليجرام وحفظها" : "تم ربط محفظة تيليجرام محلياً");
+      const ok = await persistAndSync({
+        confirmed: true,
+        walletAddress: state.walletAddress,
+        walletName: state.walletName
+      });
+      showToast(ok ? "تم تأكيد ربط المحفظة وحفظها" : "تم تأكيد الربط محلياً");
+    });
+
+    document.getElementById("unlinkBtn").addEventListener("click", async () => {
+      state.walletAddress = "";
+      state.walletName = "";
+      state.walletConfirmed = false;
+      renderWalletState();
+      const ok = await persistAndSync({ action: "unlink", confirmed: false });
+      showToast(ok ? "تم إلغاء ربط المحفظة" : "تم إلغاء الربط محلياً");
     });
 
     setInterval(() => {
@@ -701,7 +779,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       }
     }, 100);
 
-    setInterval(persistAndSync, 6000);
+    setInterval(() => persistAndSync(), 6000);
 
     document.getElementById("mineCore").addEventListener("click", () => {
       state.pendingStock = Math.min(MAX_STOCK, state.pendingStock + 0.05);
