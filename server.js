@@ -714,6 +714,36 @@ const INDEX_HTML = `<!DOCTYPE html>
     }
 
     async function syncWithServer(extraPayload = {}) {
+  try {
+    if (!memberId) return false;
+    const res = await fetch("/api/wallet/link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        memberId,
+        name: displayName,
+        balance: state.balance,
+        pendingStock: state.pendingStock,
+        claimedTasks: state.claimedTasks,
+        walletAddress: state.walletAddress,
+        walletPublicKey: state.walletPublicKey,
+        walletName: state.walletName,
+        ...extraPayload
+      })
+    });
+    const data = await res.json();
+    if (data && data.ok) {
+      if (typeof data.walletAddress === "string") state.walletAddress = data.walletAddress;
+      if (typeof data.walletPublicKey === "string") state.walletPublicKey = data.walletPublicKey;
+      if (typeof data.walletName === "string") state.walletName = data.walletName;
+      if (typeof renderWalletState === "function") renderWalletState();
+      return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}) {
       try {
         const res = await fetch("/api/wallet/link", {
           method: "POST",
