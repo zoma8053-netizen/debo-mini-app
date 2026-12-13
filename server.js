@@ -1209,6 +1209,7 @@ const INDEX_HTML = `<!DOCTYPE html>
 /* DEBO_REAL_TON_CONNECT_APPROVAL */
 (function(){
   if(window.__DEBO_CLEAN_TON_READY__)return;
+  window.__DEBO_UNIFIED_WALLET_ACTIVE__=true;
   window.__DEBO_CLEAN_TON_READY__=true;
   let lastSavedAddress="";
   let isSavingWallet=false;
