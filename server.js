@@ -1205,7 +1205,56 @@ const INDEX_HTML = `<!DOCTYPE html>
 </script>
 <script>
 /* DEBO_REAL_TON_CONNECT_APPROVAL */
-(function(){function getMemberId(){return (typeof memberId!=="undefined"&&memberId)||(window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initDataUnsafe&&window.Telegram.WebApp.initDataUnsafe.user&&window.Telegram.WebApp.initDataUnsafe.user.id)||"";}async function saveMemberWallet(addr,provider){if(!addr)return;if(typeof state!=="undefined"){state.walletAddress=addr;state.walletName=provider||"TON Connect";}const aEl=document.getElementById("linkedAddressVal");if(aEl)aEl.textContent=addr;const pEl=document.getElementById("walletProviderVal");if(pEl)pEl.textContent=provider||"TON Connect";if(typeof renderWallet==="function"){try{renderWallet();}catch(_){}}try{await fetch("/api/wallet/link",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({memberId:getMemberId(),userId:getMemberId(),walletAddress:addr,address:addr,provider:provider||"TON Connect"})});}catch(_){}if(typeof showToast==="function")showToast("تم ربط المحفظة بعد موافقة الاتصال بنجاح");}if(typeof tonConnectUI!=="undefined"&&tonConnectUI&&typeof tonConnectUI.onStatusChange==="function"){tonConnectUI.onStatusChange(function(w){if(w&&w.account&&w.account.address){const prov=(w.device&&w.device.appName)||"TON Connect";saveMemberWallet(w.account.address,prov);}});}document.addEventListener("click",async function(e){const b=e.target&&e.target.closest("#connectTgWalletBtn");if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(typeof tonConnectUI!=="undefined"&&tonConnectUI){try{if(tonConnectUI.connected&&tonConnectUI.account&&tonConnectUI.account.address){saveMemberWallet(tonConnectUI.account.address,(tonConnectUI.wallet&&tonConnectUI.wallet.device&&tonConnectUI.wallet.device.appName)||"TON Connect");return;}if(typeof tonConnectUI.openModal==="function"){await tonConnectUI.openModal();return;}}catch(_){}}if(typeof showToast==="function")showToast("جاري فتح نافذة موافقة الاتصال بالمحفظة...");},true);})();
+(function(){
+  function getMemberId(){
+    return (typeof memberId!=="undefined"&&memberId)||
+      (window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initDataUnsafe&&window.Telegram.WebApp.initDataUnsafe.user&&window.Telegram.WebApp.initDataUnsafe.user.id)||"";
+  }
+  async function saveMemberWallet(addr,provider){
+    if(!addr)return;
+    const cleanAddr=String(addr).trim();
+    const provName=provider||"TON Connect";
+    if(typeof state!=="undefined"){state.walletAddress=cleanAddr;state.walletName=provName;}
+    const aEl=document.getElementById("linkedAddressVal");
+    if(aEl)aEl.textContent=cleanAddr;
+    const pEl=document.getElementById("walletProviderVal");
+    if(pEl)pEl.textContent=provName;
+    if(typeof renderWallet==="function"){try{renderWallet();}catch(_){}}
+    try{
+      await fetch("/api/wallet/link",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({memberId:getMemberId(),userId:getMemberId(),walletAddress:cleanAddr,address:cleanAddr,provider:provName})
+      });
+    }catch(_){}
+    if(typeof showToast==="function")showToast("تم ربط المحفظة بعد موافقة الاتصال بنجاح");
+  }
+  if(typeof tonConnectUI!=="undefined"&&tonConnectUI&&typeof tonConnectUI.onStatusChange==="function"){
+    tonConnectUI.onStatusChange(function(w){
+      if(w&&w.account&&w.account.address){
+        const prov=(w.device&&w.device.appName)||"TON Connect";
+        saveMemberWallet(w.account.address,prov);
+      }
+    });
+  }
+  document.addEventListener("click",async function(e){
+    const b=e.target&&e.target.closest("#connectTgWalletBtn");
+    if(!b)return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if(typeof tonConnectUI!=="undefined"&&tonConnectUI){
+      try{
+        if(tonConnectUI.connected&&tonConnectUI.account&&tonConnectUI.account.address){
+          const prov=(tonConnectUI.wallet&&tonConnectUI.wallet.device&&tonConnectUI.wallet.device.appName)||"TON Connect";
+          await saveMemberWallet(tonConnectUI.account.address,prov);
+          return;
+        }
+        if(typeof tonConnectUI.openModal==="function"){await tonConnectUI.openModal();return;}
+      }catch(_){}
+    }
+    if(typeof showToast==="function")showToast("جاري فتح نافذة موافقة الاتصال بالمحفظة...");
+  },true);
+})();
 </script>
 </body>
 </html>`;
