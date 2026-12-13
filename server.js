@@ -1209,6 +1209,7 @@ const INDEX_HTML = `<!DOCTYPE html>
 
 
 
+
 <script>
 /* DEBO_REAL_TON_CONNECT_APPROVAL */
 (function(){
@@ -1220,7 +1221,8 @@ const INDEX_HTML = `<!DOCTYPE html>
 
   function getMemberId(){
     if(typeof memberId!=="undefined"&&memberId)return String(memberId);
-    const u=window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initDataUnsafe&&window.Telegram.WebApp.initDataUnsafe.user;
+    const tg=window.Telegram&&window.Telegram.WebApp;
+    const u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;
     return u&&u.id?String(u.id):"";
   }
 
@@ -1248,16 +1250,11 @@ const INDEX_HTML = `<!DOCTYPE html>
     isSavingWallet=true;
     paintWallet(cleanAddr,cleanProv);
     try{
+      const uid=getMemberId();
       const res=await fetch("/api/wallet/link",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({
-          memberId:getMemberId(),
-          userId:getMemberId(),
-          walletAddress:cleanAddr,
-          address:cleanAddr,
-          provider:cleanProv
-        })
+        body:JSON.stringify({memberId:uid,userId:uid,walletAddress:cleanAddr,address:cleanAddr,provider:cleanProv})
       });
       if(res.ok){
         lastSavedAddress=cleanAddr;
@@ -1290,7 +1287,7 @@ const INDEX_HTML = `<!DOCTYPE html>
 
   document.addEventListener("click",async function(e){
     if(window.__DEBO_UNIFIED_WALLET_ACTIVE__&&!e.isTrusted)return;
-    const btn=e.target&&e.target.closest("#connectTgWalletBtn,[data-action="connect-wallet"],.connect-wallet-btn");
+    const btn=e.target&&e.target.closest("#connectTgWalletBtn,[data-action=\"connect-wallet\"],.connect-wallet-btn");
     if(!btn)return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1315,7 +1312,6 @@ const INDEX_HTML = `<!DOCTYPE html>
   },true);
 })();
 </script>
-
 </body>
 </html>`;
 
