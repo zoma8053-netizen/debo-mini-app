@@ -1205,12 +1205,14 @@ const INDEX_HTML = `<!DOCTYPE html>
 </script>
 
 
+
+
 <script>
 /* DEBO_REAL_TON_CONNECT_APPROVAL */
 (function(){
   if(window.__DEBO_CLEAN_TON_READY__)return;
-  window.__DEBO_UNIFIED_WALLET_ACTIVE__=true;
   window.__DEBO_CLEAN_TON_READY__=true;
+  window.__DEBO_UNIFIED_WALLET_ACTIVE__=true;
   let lastSavedAddress="";
   let isSavingWallet=false;
 
@@ -1240,8 +1242,7 @@ const INDEX_HTML = `<!DOCTYPE html>
   async function saveWalletOnce(addr,prov){
     const cleanAddr=String(addr||"").trim();
     const cleanProv=String(prov||"TON Connect").trim();
-    if(!cleanAddr||isSavingWallet)return;
-    if(cleanAddr===lastSavedAddress)return;
+    if(!cleanAddr||isSavingWallet||cleanAddr===lastSavedAddress)return;
     isSavingWallet=true;
     paintWallet(cleanAddr,cleanProv);
     try{
@@ -1286,6 +1287,7 @@ const INDEX_HTML = `<!DOCTYPE html>
   setInterval(bindTonEvents,1500);
 
   document.addEventListener("click",async function(e){
+    if(window.__DEBO_UNIFIED_WALLET_ACTIVE__&&!e.isTrusted)return;
     const btn=e.target&&e.target.closest("#connectTgWalletBtn,[data-action="connect-wallet"],.connect-wallet-btn");
     if(!btn)return;
     e.preventDefault();
