@@ -1203,67 +1203,114 @@ const INDEX_HTML = `<!DOCTYPE html>
   }, true);
 })();
 </script>
+
+
 <script>
 /* DEBO_REAL_TON_CONNECT_APPROVAL */
 (function(){
+  if(window.__DEBO_CLEAN_TON_READY__)return;
+  window.__DEBO_CLEAN_TON_READY__=true;
+  let lastSavedAddress="";
+  let isSavingWallet=false;
+
   function getMemberId(){
-    return (typeof memberId!=="undefined"&&memberId)||
-      (window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initDataUnsafe&&window.Telegram.WebApp.initDataUnsafe.user&&window.Telegram.WebApp.initDataUnsafe.user.id)||"";
+    if(typeof memberId!=="undefined"&&memberId)return String(memberId);
+    const u=window.Telegram&&window.Telegram.WebApp&&window.Telegram.WebApp.initDataUnsafe&&window.Telegram.WebApp.initDataUnsafe.user;
+    return u&&u.id?String(u.id):"";
   }
-  async function saveMemberWallet(addr,provider){
-    if(!addr)return;
-    const cleanAddr=String(addr).trim();
-    const provName=provider||"TON Connect";
-    if(typeof state!=="undefined"){state.walletAddress=cleanAddr;state.walletName=provName;}
-    const aEl=document.getElementById("linkedAddressVal");
-    if(aEl)aEl.textContent=cleanAddr;
-    const pEl=document.getElementById("walletProviderVal");
-    if(pEl)pEl.textContent=provName;
-    if(typeof renderWallet==="function"){try{renderWallet();}catch(_){}}
+
+  function paintWallet(addr,prov){
+    const cleanAddr=String(addr||"").trim();
+    const cleanProv=String(prov||"TON Connect").trim();
+    if(!cleanAddr)return;
+    if(typeof state!=="undefined"&&state){
+      state.walletAddress=cleanAddr;
+      state.walletName=cleanProv;
+    }
+    const addrEl=document.getElementById("linkedAddressVal");
+    if(addrEl)addrEl.textContent=cleanAddr;
+    const provEl=document.getElementById("walletProviderVal");
+    if(provEl)provEl.textContent=cleanProv;
+    if(typeof renderWallet==="function"){
+      try{renderWallet();}catch(_){}
+    }
+  }
+
+  async function saveWalletOnce(addr,prov){
+    const cleanAddr=String(addr||"").trim();
+    const cleanProv=String(prov||"TON Connect").trim();
+    if(!cleanAddr||isSavingWallet)return;
+    if(cleanAddr===lastSavedAddress)return;
+    isSavingWallet=true;
+    paintWallet(cleanAddr,cleanProv);
     try{
-      await fetch("/api/wallet/link",{
+      const res=await fetch("/api/wallet/link",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({memberId:getMemberId(),userId:getMemberId(),walletAddress:cleanAddr,address:cleanAddr,provider:provName})
+        body:JSON.stringify({
+          memberId:getMemberId(),
+          userId:getMemberId(),
+          walletAddress:cleanAddr,
+          address:cleanAddr,
+          provider:cleanProv
+        })
       });
-    }catch(_){}
-    if(typeof showToast==="function")showToast("تم ربط المحفظة بعد موافقة الاتصال بنجاح");
-  }
-  function attachTonConnect(){
-    if(typeof tonConnectUI!=="undefined"&&tonConnectUI&&typeof tonConnectUI.onStatusChange==="function"&&!window.__deboTonStatusBound){
-      window.__deboTonStatusBound=true;
-      tonConnectUI.onStatusChange(function(w){
-        if(w&&w.account&&w.account.address){
-          const prov=(w.device&&w.device.appName)||"TON Connect";
-          saveMemberWallet(w.account.address,prov);
-        }
-      });
+      if(res.ok){
+        lastSavedAddress=cleanAddr;
+        if(typeof showToast==="function")showToast("تم ربط محفظة TON وحفظها بنجاح");
+      }
+    }catch(_){
+    }finally{
+      isSavingWallet=false;
     }
   }
-  attachTonConnect();
-  setTimeout(attachTonConnect,1500);
+
+  function getTonUi(){
+    return (typeof tonConnectUI!=="undefined"&&tonConnectUI)||window.tonConnectUI||null;
+  }
+
+  function bindTonEvents(){
+    const ui=getTonUi();
+    if(!ui||typeof ui.onStatusChange!=="function"||ui.__deboBound)return;
+    ui.__deboBound=true;
+    ui.onStatusChange(function(wallet){
+      if(wallet&&wallet.account&&wallet.account.address){
+        const prov=(wallet.device&&wallet.device.appName)||"TON Connect";
+        saveWalletOnce(wallet.account.address,prov);
+      }
+    });
+  }
+
+  bindTonEvents();
+  setInterval(bindTonEvents,1500);
+
   document.addEventListener("click",async function(e){
-    const b=e.target&&e.target.closest("#connectTgWalletBtn,[data-action="connect-wallet"],.connect-wallet-btn,[id*="wallet" i],[id*="ton" i]");
-    if(!b||b.tagName==="INPUT"||b.tagName==="TEXTAREA")return;
-    const txt=(b.textContent||"").toLowerCase();
-    if(!b.id&&!/wallet|ton|محفظة|ربط/.test(txt))return;
+    const btn=e.target&&e.target.closest("#connectTgWalletBtn,[data-action="connect-wallet"],.connect-wallet-btn");
+    if(!btn)return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    attachTonConnect();
-    if(typeof tonConnectUI!=="undefined"&&tonConnectUI){
-      try{
-        if(tonConnectUI.connected&&tonConnectUI.account&&tonConnectUI.account.address){
-          const prov=(tonConnectUI.wallet&&tonConnectUI.wallet.device&&tonConnectUI.wallet.device.appName)||"TON Connect";
-          await saveMemberWallet(tonConnectUI.account.address,prov);
-          return;
-        }
-        if(typeof tonConnectUI.openModal==="function"){await tonConnectUI.openModal();return;}
-      }catch(_){}
+    bindTonEvents();
+    const ui=getTonUi();
+    if(!ui){
+      if(typeof showToast==="function")showToast("واجهة TON Connect غير جاهزة بعد");
+      return;
     }
-    if(typeof showToast==="function")showToast("جاري فتح نافذة موافقة الاتصال بالمحفظة...");
+    try{
+      if(ui.connected&&ui.account&&ui.account.address){
+        const prov=(ui.wallet&&ui.wallet.device&&ui.wallet.device.appName)||"TON Connect";
+        await saveWalletOnce(ui.account.address,prov);
+        return;
+      }
+      if(typeof ui.openModal==="function"){
+        await ui.openModal();
+      }
+    }catch(_){
+      if(typeof showToast==="function")showToast("تعذر فتح نافذة موافقة المحفظة");
+    }
   },true);
 })();
 </script>
+
 </body>
 </html>`;
 
