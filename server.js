@@ -1207,6 +1207,8 @@ const INDEX_HTML = `<!DOCTYPE html>
 
 
 
+
+
 <script>
 /* DEBO_REAL_TON_CONNECT_APPROVAL */
 (function(){
