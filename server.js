@@ -939,14 +939,32 @@ const INDEX_HTML = `<!DOCTYPE html>
 })();
 </script>
 
-<script id="debo-ton-wallet-panel">
+
+
+<script id="debo-wallet-no-bot-redirect">
 (function () {
-  if (window.__deboTonPanelMounted) return;
-  window.__deboTonPanelMounted = true;
+  if (window.__deboTonGuardLoaded) return;
+  window.__deboTonGuardLoaded = true;
 
   var TON_RE = /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$|^-?[0-9]+:[0-9a-fA-F]{64}$/;
+  var blockExt = false;
 
-  function getUid() {
+  if (window.Telegram && window.Telegram.WebApp) {
+    var rawOpenLink = window.Telegram.WebApp.openLink;
+    var rawOpenTg = window.Telegram.WebApp.openTelegramLink;
+
+    window.Telegram.WebApp.openLink = function (url, opts) {
+      if (blockExt && /t.me|Debo66bot/i.test(String(url || ""))) return;
+      if (typeof rawOpenLink === "function") return rawOpenLink.call(this, url, opts);
+    };
+
+    window.Telegram.WebApp.openTelegramLink = function (url) {
+      if (blockExt) return;
+      if (typeof rawOpenTg === "function") return rawOpenTg.call(this, url);
+    };
+  }
+
+  function uid() {
     try {
       var u = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
       if (u && u.id) return String(u.id);
@@ -954,62 +972,47 @@ const INDEX_HTML = `<!DOCTYPE html>
     return String((window.state && window.state.userId) || localStorage.getItem("debo_user_id") || "1001");
   }
 
-  function createPanel() {
-    var existing = document.getElementById("debo-ton-box");
-    if (existing) return existing;
+  function showTonBox() {
+    var old = document.getElementById("debo-ton-modal");
+    if (old) old.remove();
+
+    var wrap = document.createElement("div");
+    wrap.id = "debo-ton-modal";
+    wrap.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;";
 
     var box = document.createElement("div");
-    box.id = "debo-ton-box";
-    box.style.cssText = "margin:14px 12px 90px;padding:16px;border-radius:16px;background:#171510;border:1px solid rgba(212,175,55,0.38);color:#fff;font-family:inherit;direction:rtl;display:none;";
+    box.style.cssText = "width:100%;max-width:420px;background:#171510;border:1px solid #eab308;border-radius:16px;padding:18px;color:#fff;box-sizing:border-box;";
 
     var title = document.createElement("div");
-    title.style.cssText = "font-weight:700;font-size:16px;color:#f5cf63;margin-bottom:6px;";
     title.textContent = "ربط محفظة TON الفعلية";
+    title.style.cssText = "font-size:17px;font-weight:700;color:#facc15;margin-bottom:8px;";
 
-    var status = document.createElement("div");
-    status.id = "debo-ton-status";
-    status.style.cssText = "font-size:13px;color:#cfc7b0;margin-bottom:10px;";
-    status.textContent = "الحالة: غير مربوطة";
+    var savedAddr = localStorage.getItem("debo_ton_addr") || "";
+    var info = document.createElement("div");
+    info.textContent = savedAddr ? ("العنوان المربوط: " + savedAddr) : "أدخل عنوان TON الصحيح لحفظه على حسابك";
+    info.style.cssText = "font-size:12px;color:#d6d3d1;margin-bottom:12px;word-break:break-all;";
 
     var input = document.createElement("input");
-    input.id = "debo-ton-input";
     input.type = "text";
-    input.placeholder = "أدخل عنوان TON (يبدأ بـ EQ أو UQ)";
-    input.style.cssText = "width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #443c24;background:#0e0d0a;color:#fff;font-size:13px;margin-bottom:10px;";
+    input.value = savedAddr;
+    input.placeholder = "EQ... أو UQ...";
+    input.style.cssText = "width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #524623;background:#0d0c09;color:#fff;font-size:13px;margin-bottom:12px;";
 
-    var row = document.createElement("div");
-    row.style.cssText = "display:flex;gap:8px;";
+    var actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:8px;";
 
     var saveBtn = document.createElement("button");
-    saveBtn.id = "debo-ton-save-btn";
     saveBtn.type = "button";
     saveBtn.textContent = "حفظ وربط TON";
     saveBtn.style.cssText = "flex:1;padding:11px;border:none;border-radius:10px;background:#eab308;color:#111;font-weight:700;cursor:pointer;";
 
-    var unlinkBtn = document.createElement("button");
-    unlinkBtn.id = "debo-ton-unlink-btn";
-    unlinkBtn.type = "button";
-    unlinkBtn.textContent = "فصل";
-    unlinkBtn.style.cssText = "padding:11px 14px;border:1px solid #554828;border-radius:10px;background:transparent;color:#f5cf63;font-weight:600;cursor:pointer;";
+    var closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "إغلاق";
+    closeBtn.style.cssText = "padding:11px 14px;border:1px solid #57534e;border-radius:10px;background:transparent;color:#e7e5e4;cursor:pointer;";
 
     var msg = document.createElement("div");
-    msg.id = "debo-ton-msg";
-    msg.style.cssText = "margin-top:8px;font-size:12px;color:#eab308;";
-
-    row.appendChild(saveBtn);
-    row.appendChild(unlinkBtn);
-    box.appendChild(title);
-    box.appendChild(status);
-    box.appendChild(input);
-    box.appendChild(row);
-    box.appendChild(msg);
-    document.body.appendChild(box);
-
-    var saved = localStorage.getItem("debo_ton_addr") || "";
-    if (saved) {
-      input.value = saved;
-      status.textContent = "الحالة: مربوطة (" + saved.slice(0, 6) + "..." + saved.slice(-6) + ")";
-    }
+    msg.style.cssText = "margin-top:10px;font-size:12px;color:#facc15;";
 
     saveBtn.addEventListener("click", async function () {
       var addr = (input.value || "").trim();
@@ -1017,193 +1020,54 @@ const INDEX_HTML = `<!DOCTYPE html>
         msg.textContent = "عنوان TON غير صالح. تأكد أن العنوان يبدأ بـ EQ أو UQ.";
         return;
       }
-      msg.textContent = "جاري التحقق والربط...";
+      msg.textContent = "جاري حفظ العنوان...";
       try {
-        var r = await fetch("/api/wallet/link", {
+        var res = await fetch("/api/wallet/link", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: getUid(), walletAddress: addr, walletType: "TON" })
+          body: JSON.stringify({ userId: uid(), walletAddress: addr, walletType: "TON" })
         });
-        var d = await r.json().catch(function () { return {}; });
-        if (!r.ok || !d.ok) {
-          msg.textContent = d.message || "تعذر الربط مع السيرفر";
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data.ok) {
+          msg.textContent = data.message || "تعذر حفظ الربط في السيرفر";
           return;
         }
-        var finalAddr = d.walletAddress || addr;
+        var finalAddr = data.walletAddress || addr;
         localStorage.setItem("debo_ton_addr", finalAddr);
         if (window.state) window.state.walletAddress = finalAddr;
-        status.textContent = "الحالة: مربوطة (" + finalAddr.slice(0, 6) + "..." + finalAddr.slice(-6) + ")";
+        info.textContent = "العنوان المربوط: " + finalAddr;
         msg.textContent = "تم ربط محفظة TON وحفظها بنجاح.";
       } catch (e) {
         msg.textContent = "خطأ في الاتصال بالسيرفر.";
       }
     });
 
-    unlinkBtn.addEventListener("click", async function () {
-      try {
-        await fetch("/api/wallet/unlink", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: getUid() })
-        });
-      } catch (_) {}
-      localStorage.removeItem("debo_ton_addr");
-      if (window.state) window.state.walletAddress = "";
-      input.value = "";
-      status.textContent = "الحالة: غير مربوطة";
-      msg.textContent = "تم فصل ربط المحفظة.";
+    closeBtn.addEventListener("click", function () {
+      wrap.remove();
     });
 
-    return box;
+    actions.appendChild(saveBtn);
+    actions.appendChild(closeBtn);
+    box.appendChild(title);
+    box.appendChild(info);
+    box.appendChild(input);
+    box.appendChild(actions);
+    box.appendChild(msg);
+    wrap.appendChild(box);
+    document.body.appendChild(wrap);
   }
 
   document.addEventListener("click", function (e) {
-    var target = e.target.closest("button, a, div, span");
+    var target = e.target.closest("button, a, [role='button'], div");
     if (!target) return;
-    var t = (target.textContent || "").trim();
-    if (t === "المحفظة") {
-      var box = createPanel();
-      box.style.display = "block";
-      box.scrollIntoView({ behavior: "smooth", block: "center" });
-    } else if (t === "التعدين" || t === "المهام" || t === "الأصدقاء" || t === "الإعدادات") {
-      var box = document.getElementById("debo-ton-box");
-      if (box) box.style.display = "none";
-    }
-  }, true);
-})();
-</script>
-<script id="debo-wallet-no-bot-redirect">
-(function () {
-  if (window.__deboWalletNoBotRedirect) return;
-  window.__deboWalletNoBotRedirect = true;
-
-  var TON_RE = /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$|^-?[0-9]+:[0-9a-fA-F]{64}$/;
-
-  // منع أي محاولة لفتح رابط t.me أو البوت عند الضغط على ربط المحفظة
-  if (window.Telegram && window.Telegram.WebApp) {
-    var origOpenLink = window.Telegram.WebApp.openLink;
-    var origOpenTgLink = window.Telegram.WebApp.openTelegramLink;
-    window.__deboBlockWalletExternal = false;
-
-    window.Telegram.WebApp.openLink = function (url, opts) {
-      if (window.__deboBlockWalletExternal && /t.me|Debo66bot/i.test(String(url || ""))) {
-        return;
-      }
-      if (typeof origOpenLink === "function") return origOpenLink.call(this, url, opts);
-    };
-
-    window.Telegram.WebApp.openTelegramLink = function (url) {
-      if (window.__deboBlockWalletExternal) {
-        return;
-      }
-      if (typeof origOpenTgLink === "function") return origOpenTgLink.call(this, url);
-    };
-  }
-
-  function getUid() {
-    try {
-      var u = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
-      if (u && u.id) return String(u.id);
-    } catch (_) {}
-    return String((window.state && window.state.userId) || localStorage.getItem("debo_user_id") || "1001");
-  }
-
-  function openTonModal() {
-    var old = document.getElementById("debo-ton-modal");
-    if (old) old.remove();
-
-    var backdrop = document.createElement("div");
-    backdrop.id = "debo-ton-modal";
-    backdrop.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;";
-
-    var card = document.createElement("div");
-    card.style.cssText = "width:100%;max-width:420px;background:#171510;border:1px solid #eab308;border-radius:16px;padding:18px;color:#fff;box-sizing:border-box;";
-
-    var h = document.createElement("div");
-    h.textContent = "ربط محفظة TON الفعلية";
-    h.style.cssText = "font-size:17px;font-weight:700;color:#facc15;margin-bottom:8px;";
-
-    var sub = document.createElement("div");
-    var saved = localStorage.getItem("debo_ton_addr") || "";
-    sub.textContent = saved ? ("المربوط حالياً: " + saved) : "أدخل عنوان TON الصحيح لحفظه على حسابك فوراً";
-    sub.style.cssText = "font-size:12px;color:#d6d3d1;margin-bottom:12px;word-break:break-all;";
-
-    var inp = document.createElement("input");
-    inp.type = "text";
-    inp.value = saved;
-    inp.placeholder = "EQ... أو UQ...";
-    inp.style.cssText = "width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #524623;background:#0d0c09;color:#fff;font-size:13px;margin-bottom:12px;";
-
-    var btns = document.createElement("div");
-    btns.style.cssText = "display:flex;gap:8px;";
-
-    var save = document.createElement("button");
-    save.type = "button";
-    save.textContent = "حفظ وربط TON";
-    save.style.cssText = "flex:1;padding:11px;border:none;border-radius:10px;background:#eab308;color:#111;font-weight:700;cursor:pointer;";
-
-    var close = document.createElement("button");
-    close.type = "button";
-    close.textContent = "إغلاق";
-    close.style.cssText = "padding:11px 14px;border:1px solid #57534e;border-radius:10px;background:transparent;color:#e7e5e4;cursor:pointer;";
-
-    var status = document.createElement("div");
-    status.style.cssText = "margin-top:10px;font-size:12px;color:#facc15;";
-
-    save.addEventListener("click", async function () {
-      var addr = (inp.value || "").trim();
-      if (!TON_RE.test(addr)) {
-        status.textContent = "عنوان TON غير صالح. تأكد من إدخال عنوان يبدأ بـ EQ أو UQ.";
-        return;
-      }
-      status.textContent = "جاري حفظ الربط...";
-      try {
-        var r = await fetch("/api/wallet/link", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: getUid(), walletAddress: addr, walletType: "TON" })
-        });
-        var d = await r.json().catch(function () { return {}; });
-        if (!r.ok || !d.ok) {
-          status.textContent = d.message || "فشل الحفظ من السيرفر";
-          return;
-        }
-        var finalAddr = d.walletAddress || addr;
-        localStorage.setItem("debo_ton_addr", finalAddr);
-        if (window.state) window.state.walletAddress = finalAddr;
-        sub.textContent = "المربوط حالياً: " + finalAddr;
-        status.textContent = "تم ربط محفظة TON وحفظها بنجاح.";
-      } catch (err) {
-        status.textContent = "تعذر الاتصال بالسيرفر.";
-      }
-    });
-
-    close.addEventListener("click", function () {
-      backdrop.remove();
-    });
-
-    btns.appendChild(save);
-    btns.appendChild(close);
-    card.appendChild(h);
-    card.appendChild(sub);
-    card.appendChild(inp);
-    card.appendChild(btns);
-    card.appendChild(status);
-    backdrop.appendChild(card);
-    document.body.appendChild(backdrop);
-  }
-
-  document.addEventListener("click", function (e) {
-    var el = e.target.closest("button, a, [role='button'], div");
-    if (!el) return;
-    var txt = (el.textContent || "").trim();
-    if (/ربطs*محفظة|محفظةs*تيليجرام|Connects*Wallet|TONs*Wallet/i.test(txt)) {
+    var text = (target.textContent || "").trim();
+    if (/ربطs*محفظة|محفظةs*تيليجرام|Connects*Wallet|TONs*Wallet/i.test(text)) {
       e.preventDefault();
       e.stopPropagation();
       if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
-      window.__deboBlockWalletExternal = true;
-      setTimeout(function () { window.__deboBlockWalletExternal = false; }, 1500);
-      openTonModal();
+      blockExt = true;
+      setTimeout(function () { blockExt = false; }, 1500);
+      showTonBox();
     }
   }, true);
 })();
