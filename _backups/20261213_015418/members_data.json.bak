@@ -1,0 +1,15 @@
+{
+  "test_101": {
+    "memberId": "test_101",
+    "name": "عضو تيليجرام",
+    "balance": 0,
+    "pendingStock": 0.0764,
+    "claimedTasks": [],
+    "walletAddress": "",
+    "walletPublicKey": "",
+    "walletName": "",
+    "walletLinked": false,
+    "linkedAt": null,
+    "updatedAt": "2026-12-12T23:52:20.316Z"
+  }
+}

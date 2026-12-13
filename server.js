@@ -81,6 +81,7 @@ app.get('/tonconnect-manifest.json', (req, res) => {
   const origin = `${proto}://${host}`;
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   res.json({
     url: origin,
     name: 'Debo',
@@ -1370,6 +1371,8 @@ const INDEX_HTML = `<!DOCTYPE html>
   },false);
 })();
 </script>
+
+<script>(function(){function bindDeboUI(){const tabs=document.querySelectorAll("[data-target],.nav-btn,[data-tab]");tabs.forEach(function(btn){if(btn.dataset.deboBound)return;btn.dataset.deboBound="1";btn.addEventListener("click",function(e){e.preventDefault();const targetId=btn.getAttribute("data-target")||btn.getAttribute("data-tab")||"view-"+(btn.id||"").replace(/^tab-?/i,"");document.querySelectorAll(".view,.tab-view,.page-view,[id^=\"view-\"]").forEach(function(v){v.classList.remove("active");v.style.display="none";});const target=document.getElementById(targetId)||document.getElementById("view-"+targetId);if(target){target.classList.add("active");target.style.display="block";}tabs.forEach(function(b){b.classList.remove("active");});btn.classList.add("active");});});const conn=document.getElementById("connectTgWalletBtn");if(conn&&!conn.dataset.deboBound){conn.dataset.deboBound="1";conn.addEventListener("click",function(){if(window.tonConnectUI&&typeof window.tonConnectUI.openModal==="function"){try{window.tonConnectUI.openModal();return;}catch(_){}}const tg=window.Telegram&&window.Telegram.WebApp;if(tg&&typeof tg.openTelegramLink==="function"){tg.openTelegramLink("https://t.me/wallet/start");}else{window.open("https://t.me/wallet/start","_blank","noopener,noreferrer");}});}const disc=document.getElementById("disconnectWalletBtn");if(disc&&!disc.dataset.deboBound){disc.dataset.deboBound="1";disc.addEventListener("click",function(){if(window.tonConnectUI&&typeof window.tonConnectUI.disconnect==="function"){try{window.tonConnectUI.disconnect();}catch(_){}}});}}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",bindDeboUI);}else{bindDeboUI();}setTimeout(bindDeboUI,800);})();</script>
 </body>
 </html>`;
 
