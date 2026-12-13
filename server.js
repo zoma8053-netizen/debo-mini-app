@@ -1312,6 +1312,64 @@ const INDEX_HTML = `<!DOCTYPE html>
   },true);
 })();
 </script>
+<script>
+/* DEBO_SAFE_BTNS_RUNTIME */
+(function(){
+  if(window.__DEBO_SAFE_BTNS_ACTIVE__)return;
+  window.__DEBO_SAFE_BTNS_ACTIVE__=true;
+
+  function activateTabElement(btn){
+    if(!btn)return;
+    try{
+      document.querySelectorAll(".nav-btn").forEach(function(b){b.classList.remove("active");});
+      btn.classList.add("active");
+      if(typeof switchTab==="function"){try{switchTab(btn);}catch(_){}}
+      var targetId=btn.getAttribute("data-tab")||btn.getAttribute("data-target")||btn.getAttribute("data-view")||"";
+      var txt=(btn.textContent||"").trim();
+      if(!targetId){
+        if(txt.indexOf("محفظ")>-1)targetId="wallet";
+        else if(txt.indexOf("مهام")>-1)targetId="tasks";
+        else if(txt.indexOf("تعدين")>-1)targetId="mining";
+      }
+      if(targetId){
+        var views=document.querySelectorAll(".view,[data-view],[data-tab-panel],[id^=\"view-\"],[id^=\"tab-\"]");
+        var matched=false;
+        views.forEach(function(v){
+          var id=(v.id||"").toLowerCase();
+          var dv=(v.getAttribute("data-view")||v.getAttribute("data-tab-panel")||"").toLowerCase();
+          var hit=(id.indexOf(targetId.toLowerCase())>-1)||(dv.indexOf(targetId.toLowerCase())>-1);
+          if(hit){matched=true;v.style.display="block";v.classList.add("active");v.classList.remove("hidden");}
+        });
+        if(matched){
+          views.forEach(function(v){
+            var id=(v.id||"").toLowerCase();
+            var dv=(v.getAttribute("data-view")||v.getAttribute("data-tab-panel")||"").toLowerCase();
+            var hit=(id.indexOf(targetId.toLowerCase())>-1)||(dv.indexOf(targetId.toLowerCase())>-1);
+            if(!hit){v.classList.remove("active");}
+          });
+        }
+        if(targetId.toLowerCase().indexOf("wallet")>-1&&typeof renderWalletState==="function"){
+          try{renderWalletState();}catch(_){}
+        }
+      }
+    }catch(_){}
+  }
+
+  document.addEventListener("click",function(e){
+    var t=e.target;
+    if(!t)return;
+    var navBtn=t.closest(".nav-btn,[data-tab],[data-target],[data-view]");
+    if(navBtn){activateTabElement(navBtn);return;}
+    var wBtn=t.closest("#connectTgWalletBtn,[data-action=\"connect-wallet\"],.connect-wallet-btn");
+    if(wBtn){
+      try{
+        var ui=(typeof tonConnectUI!=="undefined"&&tonConnectUI)||window.tonConnectUI||null;
+        if(ui&&typeof ui.openModal==="function"){ui.openModal();}
+      }catch(_){}
+    }
+  },false);
+})();
+</script>
 </body>
 </html>`;
 
