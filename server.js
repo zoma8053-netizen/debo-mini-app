@@ -889,7 +889,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
       document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
       btn.classList.add("active");
-      document.getElementById(btn.getAttribute("data-target")).classList.add("active");
+      const _t=document.getElementById(btn.getAttribute("data-target"));if(_t)_t.classList.add("active");
     }
 
     renderStats();
