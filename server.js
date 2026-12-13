@@ -743,7 +743,7 @@ const INDEX_HTML = `<!DOCTYPE html>
   } catch (_) {
     return false;
   }
-}) {
+} {
       try {
         const res = await fetch("/api/wallet/link", {
           method: "POST",
