@@ -896,6 +896,49 @@ const INDEX_HTML = `<!DOCTYPE html>
     restoreTasks();
     syncWithServer();
   </script>
+
+<script id="debo-ton-real-link">
+(function () {
+  const TON_REGEX = /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$|^-?[0-9]+:[0-9a-fA-F]{64}$/;
+  function currentUserId() {
+    try {
+      const tgUser = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
+      if (tgUser && tgUser.id) return String(tgUser.id);
+    } catch (_) {}
+    if (window.state && window.state.userId) return String(window.state.userId);
+    const p = new URLSearchParams(location.search);
+    return p.get("userId") || p.get("id") || "guest";
+  }
+  async function linkTonAddress(rawAddr) {
+    const addr = String(rawAddr || "").trim();
+    if (!TON_REGEX.test(addr)) {
+      if (typeof showToast === "function") showToast("أدخل عنوان TON صحيحاً (يبدأ بـ EQ أو UQ)");
+      return false;
+    }
+    const res = await fetch("/api/wallet/link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: currentUserId(), walletAddress: addr, walletType: "TON" })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      if (typeof showToast === "function") showToast(data.message || "تعذر ربط محفظة TON");
+      return false;
+    }
+    if (window.state) {
+      window.state.walletAddress = data.walletAddress;
+      window.state.walletName = "TON Wallet";
+      window.state.walletType = "TON";
+    }
+    if (typeof renderWalletState === "function") renderWalletState();
+    if (typeof renderStats === "function") renderStats();
+    if (typeof showToast === "function") showToast("تم ربط محفظة TON بنجاح");
+    return true;
+  }
+  window.linkTonAddress = linkTonAddress;
+})();
+</script>
+
 </body>
 </html>`;
 
