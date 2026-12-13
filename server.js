@@ -1229,19 +1229,27 @@ const INDEX_HTML = `<!DOCTYPE html>
     }catch(_){}
     if(typeof showToast==="function")showToast("تم ربط المحفظة بعد موافقة الاتصال بنجاح");
   }
-  if(typeof tonConnectUI!=="undefined"&&tonConnectUI&&typeof tonConnectUI.onStatusChange==="function"){
-    tonConnectUI.onStatusChange(function(w){
-      if(w&&w.account&&w.account.address){
-        const prov=(w.device&&w.device.appName)||"TON Connect";
-        saveMemberWallet(w.account.address,prov);
-      }
-    });
+  function attachTonConnect(){
+    if(typeof tonConnectUI!=="undefined"&&tonConnectUI&&typeof tonConnectUI.onStatusChange==="function"&&!window.__deboTonStatusBound){
+      window.__deboTonStatusBound=true;
+      tonConnectUI.onStatusChange(function(w){
+        if(w&&w.account&&w.account.address){
+          const prov=(w.device&&w.device.appName)||"TON Connect";
+          saveMemberWallet(w.account.address,prov);
+        }
+      });
+    }
   }
+  attachTonConnect();
+  setTimeout(attachTonConnect,1500);
   document.addEventListener("click",async function(e){
-    const b=e.target&&e.target.closest("#connectTgWalletBtn");
-    if(!b)return;
+    const b=e.target&&e.target.closest("#connectTgWalletBtn,[data-action="connect-wallet"],.connect-wallet-btn,[id*="wallet" i],[id*="ton" i]");
+    if(!b||b.tagName==="INPUT"||b.tagName==="TEXTAREA")return;
+    const txt=(b.textContent||"").toLowerCase();
+    if(!b.id&&!/wallet|ton|محفظة|ربط/.test(txt))return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    attachTonConnect();
     if(typeof tonConnectUI!=="undefined"&&tonConnectUI){
       try{
         if(tonConnectUI.connected&&tonConnectUI.account&&tonConnectUI.account.address){
