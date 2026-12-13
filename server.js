@@ -662,7 +662,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       }
     } catch (_) {}
 
-    function showToast(msg) {
+    async function showToast(msg) {
       const el = document.getElementById("toastMsg");
       el.textContent = msg;
       setTimeout(() => { if (el.textContent === msg) el.textContent = ""; }, 3000);
@@ -767,7 +767,7 @@ const INDEX_HTML = `<!DOCTYPE html>
       }
     }
 
-    function persistAndSync(extraPayload = {}) {
+    async function persistAndSync(extraPayload = {}) {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
       return syncWithServer(extraPayload);
     }
