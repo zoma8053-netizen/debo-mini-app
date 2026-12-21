@@ -490,7 +490,7 @@ app.use((req, res) => {
     try {
       if (window.TON_CONNECT_UI) {
         tonConnectUI = new window.TON_CONNECT_UI.TonConnectUI({
-          manifestUrl: window.location.origin + '/tonconnect-manifest.json',
+          manifestUrl: 'https://debo-mini-app-production.up.railway.app/tonconnect-manifest.json',
           actionsConfiguration: { twaReturnUrl: TWA_RETURN_URL }
         });
       }
@@ -669,6 +669,37 @@ app.use((req, res) => {
       }
     })();
   </script>
+
+<script>
+window.__deboLinkWallet = async function(walletInfo) {
+  try {
+    const addr = walletInfo?.account?.address || walletInfo?.address || '';
+    const walletName = walletInfo?.device?.appName || walletInfo?.walletName || 'Telegram Wallet';
+    const walletPublicKey = walletInfo?.account?.publicKey || walletInfo?.publicKey || '';
+    const proof = walletInfo?.connectItems?.tonProof?.proof || walletInfo?.proof || null;
+    if (!addr) return;
+    const r = await fetch('/api/wallet/link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ walletAddress: addr, walletName, walletPublicKey, tonProof: proof })
+    });
+    if (r.ok) location.reload();
+  } catch (e) { console.error(e); }
+};
+document.addEventListener('DOMContentLoaded', () => {
+  if (window.tonConnectUI && typeof window.tonConnectUI.onStatusChange === 'function') {
+    window.tonConnectUI.onStatusChange((w) => { if (w) window.__deboLinkWallet(w); });
+  }
+  const btn = [...document.querySelectorAll('button,a')].find(el => /ربط محفظة تليجرام/.test(el.textContent || ''));
+  if (btn && window.tonConnectUI) {
+    btn.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      try { await window.tonConnectUI.openModal(); } catch (e) { console.error(e); }
+    }, true);
+  }
+});
+</script>
 </body>
 </html>`);
 });
