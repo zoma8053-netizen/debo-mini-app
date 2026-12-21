@@ -437,7 +437,7 @@ app.use((req, res) => {
         <div class="q-title" style="color:var(--gold-shine);">ربط محفظة تليجرام بحساب العضو</div>
         <div class="q-sub">يتم طلب تحدٍ أمني (nonce) من السيرفر ثم ربط المحفظة وحفظ العنوان في قاعدة البيانات.</div>
         <button id="tg-wallet-btn" class="tg-wallet-btn" type="button"><svg width="18" height="18"><use href="#ic-tg-wallet"></use></svg><span id="tg-wallet-btn-txt">ربط محفظة تليجرام</span></button>
-        <button id="open-tg-wallet-direct-btn" class="btn-secondary" type="button">فتح محفظة تليجرام مباشرة</button>
+        
         <button id="disconnect-wallet-btn" class="btn-disconnect" type="button">فصل ربط المحفظة</button>
         <div class="kv-box"><span class="q-sub">حالة الربط</span><span id="w-status" style="color:var(--gold-shine); font-weight:700;">غير مربوطة</span></div>
         <div class="kv-box"><span class="q-sub">المحفظة المتصلة</span><span id="w-provider" style="color:var(--gold-shine); font-weight:700;">—</span></div>
@@ -670,35 +670,61 @@ app.use((req, res) => {
     })();
   </script>
 
-<script>
-window.__deboLinkWallet = async function(walletInfo) {
-  try {
-    const addr = walletInfo?.account?.address || walletInfo?.address || '';
-    const walletName = walletInfo?.device?.appName || walletInfo?.walletName || 'Telegram Wallet';
-    const walletPublicKey = walletInfo?.account?.publicKey || walletInfo?.publicKey || '';
-    const proof = walletInfo?.connectItems?.tonProof?.proof || walletInfo?.proof || null;
-    if (!addr) return;
-    const r = await fetch('/api/wallet/link', {
+<script id="debo-single-wallet-link">
+(function () {
+  function hideDirectWalletButtons() {
+    document.querySelectorAll('button,a,div,span').forEach((el) => {
+      if (el.children.length === 0 && /فتح محفظة تليجرام مباشرة/.test(el.textContent || '')) {
+        const box = el.closest('button,a') || el;
+        box.remove();
+      }
+    });
+  }
+  async function syncLinkedWallet(wallet) {
+    if (!wallet || !wallet.account || !wallet.account.address) return;
+    const payload = {
+      walletAddress: wallet.account.address,
+      walletName: (wallet.device && wallet.device.appName) || 'TON Wallet',
+      walletPublicKey: wallet.account.publicKey || '',
+      tonProof: (wallet.connectItems && wallet.connectItems.tonProof && wallet.connectItems.tonProof.proof) || null
+    };
+    const res = await fetch('/api/wallet/link', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ walletAddress: addr, walletName, walletPublicKey, tonProof: proof })
+      body: JSON.stringify(payload)
     });
-    if (r.ok) location.reload();
-  } catch (e) { console.error(e); }
-};
-document.addEventListener('DOMContentLoaded', () => {
-  if (window.tonConnectUI && typeof window.tonConnectUI.onStatusChange === 'function') {
-    window.tonConnectUI.onStatusChange((w) => { if (w) window.__deboLinkWallet(w); });
+    if (res.ok) window.location.reload();
   }
-  const btn = [...document.querySelectorAll('button,a')].find(el => /ربط محفظة تليجرام/.test(el.textContent || ''));
-  if (btn && window.tonConnectUI) {
-    btn.addEventListener('click', async (ev) => {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      try { await window.tonConnectUI.openModal(); } catch (e) { console.error(e); }
-    }, true);
+  function bindConnectOnly() {
+    hideDirectWalletButtons();
+    const ui = window.tonConnectUI;
+    if (!ui) return;
+    if (typeof ui.onStatusChange === 'function' && !window.__deboStatusBound) {
+      window.__deboStatusBound = true;
+      ui.onStatusChange((w) => { syncLinkedWallet(w).catch(() => {}); });
+    }
+    const btn = [...document.querySelectorAll('button,a')].find((el) => /ربط محفظة تليجرام/.test(el.textContent || ''));
+    if (btn && !btn.dataset.deboBound) {
+      btn.dataset.deboBound = '1';
+      btn.removeAttribute('onclick');
+      btn.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        if (ui.connectedWallet) {
+          await syncLinkedWallet(ui.connectedWallet);
+        } else if (typeof ui.openModal === 'function') {
+          await ui.openModal();
+        }
+      }, true);
+    }
   }
-});
+  const obs = new MutationObserver(bindConnectOnly);
+  document.addEventListener('DOMContentLoaded', () => {
+    bindConnectOnly();
+    obs.observe(document.body, { childList: true, subtree: true });
+    setTimeout(bindConnectOnly, 1200);
+  });
+})();
 </script>
 </body>
 </html>`);
