@@ -641,7 +641,6 @@ app.use((req, res) => {
       await refreshChallenge();
       try { await tonConnectUI.openModal(); } catch { notify('تم إلغاء الاتصال'); }
     });
-    document.getElementById('open-tg-wallet-direct-btn').addEventListener('click', () => {
       window.tonConnectUI && window.tonConnectUI.openModal();
     });
     document.getElementById('disconnect-wallet-btn').addEventListener('click', async () => {
@@ -671,22 +670,6 @@ app.use((req, res) => {
   </script>
 
 
-<script id="debo-single-wallet-link">
-(function(){
-  function clean(){
-    document.querySelectorAll("button,a").forEach(el=>{
-      const txt=(el.textContent||"").replace(/s+/g," ").trim();
-      if(/مباشرة/.test(txt) && /محفظة/.test(txt)){
-        const wrap=el.closest("[data-direct-wallet],.direct-wallet-wrap")||el;
-        wrap.remove();
-      }
-    });
-  }
-  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",clean);
-  else clean();
-  new MutationObserver(clean).observe(document.documentElement,{childList:true,subtree:true});
-})();
-</script>
 </body>
 </html>`);
 });
