@@ -1,16 +1,18 @@
 {
-  "name": "debo-mini-app",
+  "name": "debo-miniapp",
   "version": "1.0.0",
-  "private": true,
+  "description": "",
   "main": "server.js",
-  "engines": {
-    "node": ">=18.0.0"
-  },
   "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server.js"
   },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.19.2"
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0"
   }
 }
